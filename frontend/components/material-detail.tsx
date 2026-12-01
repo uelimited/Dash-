@@ -1,5 +1,4 @@
 "use client";
-import {useAuth,AuthControls} from "@/components/auth-provider";
 import React,{useState,useRef,useEffect} from "react";
 import {X,ArrowUpRight,FileSpreadsheet,Link as LinkIcon} from "lucide-react";
 import {Row,Project,ordered,hasBudget,hasOrderValue,money,variance,dateLabel} from "@/lib/project";
@@ -7,7 +6,7 @@ import {comparableOrder} from "@/lib/overview";
 import {RowHistory} from "./row-editor";
 import {Status,Empty} from "./shared/page-ui";
 export default function MaterialDetail({row,p,initialTab,onClose,onEdit}:{row:Row,p:Project,initialTab:string,onClose:()=>void,onEdit:(section:"tds"|"procurement")=>void}){
-  const {canEdit}=useAuth();
+  const canEdit=true;
   const [tab,setTab]=useState(initialTab);
   const ref=useRef<HTMLDivElement>(null);
   useEffect(()=>{const prev=document.activeElement as HTMLElement;ref.current?.focus();function key(e:KeyboardEvent){if(e.key==="Escape")onClose();if(e.key==="Tab"){const els=ref.current?.querySelectorAll<HTMLElement>('button,a[href]');if(!els?.length)return;const first=els[0],last=els[els.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}}document.addEventListener("keydown",key);return()=>{document.removeEventListener("keydown",key);prev?.focus();};},[onClose]);

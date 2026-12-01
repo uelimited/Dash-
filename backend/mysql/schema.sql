@@ -24,3 +24,8 @@ CREATE TABLE IF NOT EXISTS dash_records (
   PRIMARY KEY (project_id, register_name, id),
   CONSTRAINT dash_records_project_fk FOREIGN KEY (project_id) REFERENCES dash_projects(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS dash_productivity (
+  id VARCHAR(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL PRIMARY KEY,
+  record_data JSON NOT NULL
+) ENGINE=InnoDB;

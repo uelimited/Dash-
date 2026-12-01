@@ -3,7 +3,7 @@ import type {Workspace} from './project';
 // Retained only to recover the pre-MySQL browser records. New saves use the API.
 export const storageKey='unique-engineers-project-control-v1';
 export const workspaceEvent='project-workspace-updated';
-export type SavedWorkspace={workspace:Workspace;version:number;initialized:boolean;storage:'mysql'};
+export type SavedWorkspace={workspace:Workspace;version:number;initialized:boolean;storage:'sqlite'};
 
 export async function workspaceRequest(options:RequestInit={}){
   const method=options.method||'GET';
@@ -15,4 +15,15 @@ export async function workspaceRequest(options:RequestInit={}){
     window.dispatchEvent(new CustomEvent(workspaceEvent,{detail:saved}));
   }
   return response;
+}
+
+export async function deleteWorkspaceProject(projectId: string, version: number) {
+  const response = await workspaceRequest({
+    method: 'DELETE',
+    body: JSON.stringify({ kind: 'project', projectId, version }),
+  });
+  if (!response.ok) {
+    const result = await response.json().catch(() => null);
+    throw new Error(result?.error || 'Project could not be deleted.');
+  }
 }

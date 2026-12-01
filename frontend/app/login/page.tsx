@@ -1,2 +1,2 @@
-import LoginPage from '@/components/pages/login-page';
-export default function Page(){return <LoginPage/>;}
+import {redirect} from 'next/navigation';
+export default function Page(){redirect('/');}

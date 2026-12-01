@@ -1,18 +1,26 @@
-import { Row, TDS, STAGES, approved, ordered, hasBudget, hasOrderValue, variance, sum } from "./project";
+import { inRegister, type Project, Row, TDS, STAGES, approved, ordered, hasBudget, hasOrderValue, variance, sum } from "./project";
 import { comparableOrder } from "./overview";
 
 export type TrackerSection="tds"|"procurement";
-export type TrackerFilters={trade:string;status:string;workStage:string;budget:string;search:string};
-export const defaultTrackerFilters:TrackerFilters={trade:"All trades",status:"All statuses",workStage:"All work stages",budget:"All budgets",search:""};
+export type ColumnOperator="contains"|"notContains"|"equals"|"notEquals"|"greater"|"less"|"blank"|"notBlank";
+export type ColumnCondition={column:string;operator:ColumnOperator;value:string};
+export type TrackerFilters={trades:string[];status:string;workStage:string;budget:string;search:string;conditions:ColumnCondition[]};
+export const defaultTrackerFilters:TrackerFilters={trades:[],status:"All statuses",workStage:"All work stages",budget:"All budgets",search:"",conditions:[]};
 export const WORK_STAGES=["All work stages","First fix","Equipment","Second fix","Final fix","Testing","Unclassified"];
 export const BUDGET_FILTERS=["All budgets","With budget & order value","Over budget","Within budget","Budget missing","Order value missing"];
 
-export function filterTracker(rows:Row[],section:TrackerSection,f:TrackerFilters,ignore:{trade?:boolean;status?:boolean;budget?:boolean}={}) {
+export function filterTracker(rows:Row[],section:TrackerSection,f:TrackerFilters,ignore:{status?:boolean;budget?:boolean}={},columns=trackerFilterColumns(section)) {
   const query=f.search.trim().toLowerCase();
-  return rows.filter(r=>
-    (ignore.trade||f.trade==="All trades"||r.trade===f.trade)&&
+  const selectedTrades=new Set(f.trades);
+  const conditions=f.conditions.flatMap(condition=>{
+    const column=columns.find(item=>item.key===condition.column);
+    return column&&isActiveCondition(condition)?[{...condition,column}]:[];
+  });
+  return rows.filter(r=> inRegister(r,section)&&
+    (!selectedTrades.size||selectedTrades.has(r.trade))&&
+    conditions.every(condition=>matchesCondition(trackerValue(r,condition.column.key,condition.column.field),condition.column,condition.operator,condition.value))&&
     (f.workStage==="All work stages"||r.group===f.workStage)&&
-    (!query||Object.values(r).filter(v=>["string","number"].includes(typeof v)).join(" ").toLowerCase().includes(query))&&
+    (!query||[...Object.values(r),...Object.values(r.workbookCells??{})].filter(v=>["string","number"].includes(typeof v)).join(" ").toLowerCase().includes(query))&&
     (ignore.status||f.status==="All statuses"||(f.status==="All approvals"?approved(r):f.status==="Ordered"?ordered(r):r[section==="tds"?"tds":"stage"]===f.status))&&
     (section==="tds"||ignore.budget||f.budget==="All budgets"||(f.budget==="Budget missing"?!hasBudget(r):f.budget==="Order value missing"?ordered(r)&&!hasOrderValue(r):comparableOrder(r)&&(f.budget==="With budget & order value"?true:f.budget==="Over budget"?variance(r)<0:variance(r)>=0)))
   );
@@ -28,7 +36,7 @@ export function trackerSummary(rows:Row[],section:TrackerSection){
     orderValueMissing:orders.filter(r=>!hasOrderValue(r)).length};
 }
 
-export type TrackerColumn={key:string;label:string;group:string;width:number;kind?:"status"|"date"|"month"|"number"|"money"|"notes"|"link"};
+export type TrackerColumn={key:string;label:string;group:string;width:number;field?:string;kind?:"status"|"date"|"month"|"number"|"money"|"notes"|"link"};
 const col=(key:string,label:string,group:string,width=130,kind?:TrackerColumn["kind"]):TrackerColumn=>({key,label,group,width,kind});
 export const TRACKER_COLUMNS:Record<TrackerSection,TrackerColumn[]>={
   tds:[
@@ -50,7 +58,11 @@ export const TRACKER_COLUMNS:Record<TrackerSection,TrackerColumn[]>={
   ]
 };
 
-export function trackerValue(row:Row,key:string):unknown {
+export function trackerValue(row:Row,key:string,field?:string):unknown {
+  if(key.startsWith("xlsx:")){
+    if(field&&row.manualFields?.[field])return row[field]??null;
+    return row.workbookCells?.[key]??(field?row[field]:null)??null;
+  }
   if(key==="variance")return comparableOrder(row)?variance(row):null;
   if(key==="commitment")return ordered(row)&&hasOrderValue(row)?Number(row.commitment):null;
   if(key==="budget")return hasBudget(row)?Number(row.budget):null;
@@ -58,11 +70,65 @@ export function trackerValue(row:Row,key:string):unknown {
   return row[key]??null;
 }
 
-export function sortTracker(rows:Row[],key:string,ascending:boolean,section:TrackerSection){
-  const numeric=["money","number"].includes(TRACKER_COLUMNS[section].find(c=>c.key===key)?.kind||"");
+export function sortTracker(rows:Row[],key:string,ascending:boolean,section:TrackerSection,columns=TRACKER_COLUMNS[section]){
+  const column=columns.find(c=>c.key===key);
+  const numeric=["money","number"].includes(column?.kind||"");
   return [...rows].sort((a,b)=>{
-    const x=trackerValue(a,key),y=trackerValue(b,key),empty=(v:unknown)=>v===null||v===undefined||v==="";
+    const x=trackerValue(a,key,column?.field),y=trackerValue(b,key,column?.field),empty=(v:unknown)=>v===null||v===undefined||v==="";
     if(empty(x)||empty(y))return empty(x)===empty(y)?0:empty(x)?1:-1;
     return (numeric?Number(x)-Number(y):String(x).localeCompare(String(y),undefined,{numeric:true}))*(ascending?1:-1);
   });
+}
+
+
+export function trackerWorkbookLayout(project:Project,section:TrackerSection){
+  return section==="procurement"?project.procurementWorkbook??project.trackerWorkbook:project.trackerWorkbook;
+}
+
+export function trackerDisplayColumns(project:Project,section:TrackerSection,workbookView:boolean):TrackerColumn[]{
+  const layout=trackerWorkbookLayout(project,section);
+  if(!layout?.columns.length||!workbookView)return TRACKER_COLUMNS[section];
+  const workbook=layout.columns
+    .filter(column=>section==="tds"||column.procurement)
+    .map(column=>({...column,width:Math.max(130,Math.min(300,column.label.length*8+28))}));
+  const standard=section==="procurement"?TRACKER_COLUMNS.procurement:TRACKER_COLUMNS.tds.filter(column=>column.key==="id");
+  return [...workbook,...standard];
+}
+
+export function trackerFilterColumns(section:TrackerSection,columns=TRACKER_COLUMNS[section],materialLabel="Material / package"):TrackerColumn[]{
+  return [col("name",materialLabel,"Material"),...columns];
+}
+const emptyOperators:ColumnOperator[]=["blank","notBlank"];
+
+export function columnOperators(column:TrackerColumn):{key:ColumnOperator;label:string}[]{
+  const text=[{key:"contains",label:"contains"},{key:"notContains",label:"does not contain"}] as const;
+  const dates=column.kind==="date"||column.kind==="month";
+  const ordered=dates||column.kind==="number"||column.kind==="money";
+  const comparable=[{key:"greater",label:dates?"is after":"is greater than"},{key:"less",label:dates?"is before":"is less than"}] as const;
+  const categorical=column.kind==="status"||column.key==="trade"||column.key==="group";
+  return [
+    ...(!ordered&&!categorical?text:[]),
+    {key:"equals",label:"is"},{key:"notEquals",label:"is not"},
+    ...(ordered?comparable:[]),
+    {key:"blank",label:"is blank"},{key:"notBlank",label:"is not blank"},
+  ];
+}
+
+export const columnNeedsValue=(operator:ColumnOperator)=>!emptyOperators.includes(operator);
+export const isActiveCondition=(condition:ColumnCondition)=>!columnNeedsValue(condition.operator)||!!condition.value.trim();
+
+function matchesCondition(raw:unknown,column:TrackerColumn,operator:ColumnOperator,value:string):boolean{
+  const left=String(raw??"").trim().toLowerCase(),right=value.trim().toLowerCase();
+  if(operator==="blank")return left==="";
+  if(operator==="notBlank")return left!=="";
+  if(!left)return false;
+  if(operator==="contains")return left.includes(right);
+  if(operator==="notContains")return !left.includes(right);
+  const numeric=column.kind==="number"||column.kind==="money";
+  const a=numeric?Number(left):left;
+  const b=numeric?Number(right):right;
+  if(numeric&&(!Number.isFinite(a)||!Number.isFinite(b)))return false;
+  if(operator==="equals")return a===b;
+  if(operator==="notEquals")return a!==b;
+  return operator==="greater"?a>b:a<b;
 }

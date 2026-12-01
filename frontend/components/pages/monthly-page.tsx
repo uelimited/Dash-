@@ -1,5 +1,4 @@
 "use client";
-import {useAuth,AuthControls} from "@/components/auth-provider";
 import {useEffect,useRef,useState} from 'react';
 import {Plus,CalendarDays,X,Paperclip} from 'lucide-react';
 import {workspaceRequest} from '@/lib/local-workspace';
@@ -7,7 +6,7 @@ import {indiaToday,overdue,delayRequired,visibleInMonth,type MonthlyTask,type Pr
 import type {PageProps} from './types';
 
 export default function MonthlyPage({p}:PageProps){
-  const {canEdit}=useAuth();
+  const canEdit=true;
  const [today,setToday]=useState(indiaToday),[month,setMonth]=useState(()=>indiaToday().slice(0,7)),[manager,setManager]=useState('All managers'),[filter,setFilter]=useState('All work'),[search,setSearch]=useState('');
  const [selection,setSelection]=useState<MonthlyTask|null>(null),[mode,setMode]=useState(''),[draft,setDraft]=useState<any>({}),[proof,setProof]=useState<Proof[]>([]),[link,setLink]=useState(''),[busy,setBusy]=useState(false),[reading,setReading]=useState(false),[error,setError]=useState('');
  const dialog=useRef<HTMLDialogElement>(null);const tasks=(p.monthly||[]) as MonthlyTask[];

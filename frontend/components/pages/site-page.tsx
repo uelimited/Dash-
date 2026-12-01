@@ -1,5 +1,4 @@
 "use client";
-import {useAuth,AuthControls} from "@/components/auth-provider";
 import {useState} from 'react';
 import {Plus,Package,Search,Pencil,Trash2,X} from 'lucide-react';
 import {workspaceRequest} from '@/lib/local-workspace';
@@ -7,7 +6,7 @@ import type {Row} from '@/lib/project';
 import type {PageProps} from './types';
 const status=(r:Row)=>r.qty===0?'Out of stock':r.minimum>0&&r.qty<=r.minimum?'Low stock':'In stock';
 export default function SitePage({p}:PageProps){
-  const {canEdit}=useAuth();
+  const canEdit=true;
   const stock=p.stock||[];
   const [search,setSearch]=useState(''),[trade,setTrade]=useState('All trades'),[filter,setFilter]=useState('All stock');
   const [editing,setEditing]=useState<{row:Row;isNew:boolean}|null>(null),[draft,setDraft]=useState<any>({}),[busy,setBusy]=useState(false),[error,setError]=useState('');

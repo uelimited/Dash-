@@ -1,0 +1,32 @@
+
+.project-app .sidebar { overflow-y: auto; }
+.project-app .sidebar > * { flex-shrink: 0; }
+.project-app .sidebar-bottom { padding-top: 22px; }
+.project-app .sidebar nav .nav-divider { margin: 12px; }
+.project-section-stack { display: grid; gap: 20px; }
+.project-section-tabs { display: flex; flex-direction: row; flex-wrap: wrap; gap: 6px; }
+.project-section-tabs button { width: auto; background: #fff; border: 1px solid var(--line); }
+.project-section-actions { display: flex; justify-content: flex-end; }
+.project-section-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.project-section-filters label { display: flex; align-items: center; gap: 8px; }
+.surface > .project-section-filters { padding: 12px 24px; }
+.project-setup-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.project-setup-lists { display: grid; gap: 16px; padding: 16px 24px 24px; }
+.project-setup-lists section { border-top: 1px solid var(--line); padding-top: 12px; }
+.project-setup-lists h3 { font-size: 13px; margin-bottom: 7px; }
+.project-setup-lists p, .project-setup-lists small { color: #68768a; }
+.project-setup-lists ul { padding-left: 16px; }
+.project-setup-lists li { margin: 6px 0; }
+.project-setup-lists li small { display: block; }
+.site-org-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 18px; padding: 20px 24px; }
+.site-org-tree, .site-org-tree ul { list-style: none; margin: 0; padding-left: 16px; }
+.site-org-tree li { padding: 6px 0 6px 14px; border-left: 1px solid #d6dfeb; }
+.site-person { display: grid; text-align: left; gap: 4px; border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; background: #f7f9fd; }
+.site-person span { font-size: 11px; color: #68768a; }
+.site-org-details { background: #f7f9fd; padding: 16px; border-radius: 10px; align-self: start; display: grid; gap: 8px; overflow-wrap: anywhere; }
+.project-section-stack td svg { margin-left: 6px; vertical-align: middle; }
+.project-section-stack td small { display: block; color: #68768a; margin-top: 4px; }
+@media (max-width: 740px) {
+  .project-setup-grid, .site-org-layout { grid-template-columns: 1fr; }
+  .project-section-tabs button { padding: 8px; }
+}

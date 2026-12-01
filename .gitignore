@@ -13,3 +13,5 @@ backend/*.db
 
 backend/auth/microsoft-cache.enc
 backend/auth/*.tmp
+
+backend/*.sqlite*

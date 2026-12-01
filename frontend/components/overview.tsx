@@ -1,11 +1,13 @@
 "use client";
 
-import React, {useId, useState} from "react";
+import React, {useState} from "react";
 import { ArrowUpRight, ChevronRight, FileCheck2, PackageCheck, ShoppingBag, Wallet } from "lucide-react";
 import { Project, money, pct, monthLabel } from "@/lib/project";
+import TdsProgress,{tdsSegments} from "./tds-progress";
+import {tdsProgress} from "@/lib/portfolio";
 import { overviewData } from "@/lib/overview";
 
-import { colors,tdsColors,stageColors,tdsNames,tradeColor } from "@/lib/chart-palette";
+import { colors,stageColors,tradeColor } from "@/lib/chart-palette";
 
 type Open=(view:"tds"|"procurement"|"costs",trade?:string,status?:string,group?:string,budget?:string)=>void;
 
@@ -18,25 +20,53 @@ function MiniRing({value,color}:{value:number,color:string}){return <svg classNa
 
 export default function Overview({project:p,onOpen}:{project:Project,onOpen:Open}){
   const [group,setGroup]=useState("All materials");
-  const a=overviewData(p,group), total=a.items.length;
-  const tdsKnown=a.items.some(r=>r.tds!=="Not recorded"),ordersKnown=a.items.some(r=>r.stage!=="Not recorded"),deliveryKnown=a.items.some(r=>r.delivered!=null||r.stage==="Delivered");
+  const a=overviewData(p,group), total=a.tdsItems.length, procurementTotal=a.procurementItems.length;
+  const progress=tdsProgress(a.tdsItems);
+  const segments=tdsSegments(progress);
+  const ordersKnown=a.procurementItems.some(r=>r.stage!=="Not recorded"),deliveryKnown=a.procurementItems.some(r=>r.delivered!=null||r.stage==="Delivered");
   const open=(view:"tds"|"procurement",trade="All trades",status="All statuses",workStage=group==="All materials"?"All work stages":group,budget="All budgets")=>onOpen(view,trade,status,workStage,budget);
   const maxStage=Math.max(1,...a.stages.map(s=>s.value));
   const firstTotal=a.byTrade.reduce((n,t)=>n+t.first.total,0),firstDelivered=a.byTrade.reduce((n,t)=>n+t.first.delivered,0);
   let offset=0;
   return <div className="visual-overview">
-    <div className="overview-controls"><span><b>{total}</b> material packages<span className="control-dot">·</span>{p.trades.length} trades</span><div className="scope-switch" aria-label="Material scope">{["All materials","First fix"].map(s=><button key={s} aria-pressed={group===s} className={group===s?"active":""} onClick={()=>setGroup(s)}>{s}</button>)}</div></div>
+    <div className="overview-controls"><span><b>{total}</b> TDS<span className="control-dot">·</span><b>{procurementTotal}</b> procurement packages<span className="control-dot">·</span>{p.trades.length} trades</span><div className="scope-switch" aria-label="Material scope">{["All materials","First fix"].map(s=><button key={s} aria-pressed={group===s} className={group===s?"active":""} onClick={()=>setGroup(s)}>{s}</button>)}</div></div>
 
     <div className="metric-grid">
-      <button className="metric-card" onClick={()=>open("tds","All trades","All approvals")}><span className="metric-label"><FileCheck2 size={15}/>TDS approved<ArrowUpRight size={14}/></span><div className="metric-value"><strong>{tdsKnown?a.approved:"—"}{tdsKnown&&<em> / {total}</em>}</strong><MiniRing value={pct(a.approved,total)} color={colors.blue}/></div><span className="metric-caption"><b>{tdsKnown?`${pct(a.approved,total)}%`:"—"}</b> approved <span>including comments</span></span></button>
-      <button className="metric-card" onClick={()=>open("procurement","All trades","Ordered")}><span className="metric-label"><ShoppingBag size={15}/>Orders placed<ArrowUpRight size={14}/></span><div className="metric-value"><strong>{ordersKnown?a.ordered:"—"}{ordersKnown&&<em> / {total}</em>}</strong><MiniRing value={pct(a.ordered,total)} color={colors.purple}/></div><span className="metric-caption"><b>{ordersKnown?`${pct(a.ordered,total)}%`:"—"}</b> ordered <span>LOI / PO or delivered</span></span></button>
-      <button className="metric-card" onClick={()=>open("procurement","All trades","Delivered")}><span className="metric-label"><PackageCheck size={15}/>Delivered<ArrowUpRight size={14}/></span><div className="metric-value"><strong>{deliveryKnown?a.delivered:"—"}{deliveryKnown&&<em> / {total}</em>}</strong><MiniRing value={pct(a.delivered,total)} color={colors.teal}/></div><span className="metric-caption"><b>{deliveryKnown?`${pct(a.delivered,total)}%`:"—"}</b> recorded <span>{deliveryKnown?"delivery stage":"No delivery status recorded"}</span></span></button>
+      <button className="metric-card overview-tds-metric" onClick={()=>open("tds")}>
+        <span className="metric-label"><FileCheck2 size={15}/>TDS progress<ArrowUpRight size={14}/></span>
+        <TdsProgress {...progress}/>
+      </button>
+      <button className="metric-card" onClick={()=>open("procurement","All trades","Ordered")}><span className="metric-label"><ShoppingBag size={15}/>Orders placed<ArrowUpRight size={14}/></span><div className="metric-value"><strong>{ordersKnown?a.ordered:"—"}{ordersKnown&&<em> / {procurementTotal}</em>}</strong><MiniRing value={pct(a.ordered,procurementTotal)} color={colors.purple}/></div><span className="metric-caption"><b>{ordersKnown?`${pct(a.ordered,procurementTotal)}%`:"—"}</b> ordered <span>LOI / PO or delivered</span></span></button>
+      <button className="metric-card" onClick={()=>open("procurement","All trades","Delivered")}><span className="metric-label"><PackageCheck size={15}/>Material receipts<ArrowUpRight size={14}/></span><div className="metric-value"><strong>{deliveryKnown?a.delivered:"—"}{deliveryKnown&&<em> / {procurementTotal}</em>}</strong><MiniRing value={pct(a.delivered,procurementTotal)} color={colors.teal}/></div><span className="metric-caption"><b>{deliveryKnown?`${pct(a.delivered,procurementTotal)}%`:"—"}</b> recorded <span>{deliveryKnown?"delivery stage":"No delivery status recorded"}</span></span></button>
+      <button className="metric-card" onClick={()=>open("procurement","All trades","Ordered")}>
+        <span className="metric-label"><Wallet size={15}/>Order value<ArrowUpRight size={14}/></span>
+        <div className="metric-value"><strong>{a.ordered>a.unpriced?money(a.committed):"—"}</strong></div>
+        <span className="metric-caption">{a.ordered>a.unpriced?`${a.ordered-a.unpriced} orders with a recorded value`:"No order values recorded"}</span>
+      </button>
     </div>
 
     <div className="overview-chart-grid">
-      <Card title="TDS status" subtitle="Current approval position" action={()=>open("tds")} className="tds-card">
-        <div className="approval-layout"><div className="approval-ring"><svg viewBox="0 0 180 180" aria-hidden="true"><circle cx="90" cy="90" r="70" fill="none" stroke="#f0f3f7" strokeWidth="17"/>{tdsNames.map(name=>{const value=a.tds.find(s=>s.name===name)?.value||0,length=total?value/total*100:0,start=offset;offset+=length;return length>0?<circle key={name} cx="90" cy="90" r="70" fill="none" stroke={tdsColors[name]} strokeWidth="17" pathLength="100" strokeDasharray={`${Math.max(0,length-(length===100?0:0.8))} 100`} strokeDashoffset={-start} transform="rotate(-90 90 90)"><title>{`${name}: ${value} of ${total}`}</title></circle>:null;})}</svg><div><strong>{tdsKnown?`${pct(a.approved,total)}%`:"—"}</strong><span>approved</span></div></div><div className="approval-legend">{tdsNames.map(name=>{const value=a.tds.find(s=>s.name===name)?.value||0;return <button key={name} onClick={()=>open("tds","All trades",name)}><Dot color={tdsColors[name]}/><span>{name==="Approved with comments"?"With comments":name==="Revise & resubmit"?"Resubmit":name}</span><b>{value}</b><ChevronRight size={12}/></button>})}</div></div>
-        <div className="chart-footer"><span>{total-a.approved} without recorded approval</span><button onClick={()=>open("tds")}>View submissions<ChevronRight size={13}/></button></div>
+      <Card title="TDS progress" subtitle="Submitted and approved, shown separately" action={()=>open("tds")} className="tds-card">
+        <div className="approval-layout">
+          <div className="approval-ring">
+            <svg viewBox="0 0 180 180" role="img" aria-label={segments.map(segment=>segment.label+": "+segment.count).join(", ")}>
+              <circle cx="90" cy="90" r="70" fill="none" stroke="#f0f3f7" strokeWidth="17"/>
+              {segments.map(segment=>{
+                const length=total?segment.count/total*100:0;
+                const start=offset;
+                offset+=length;
+                return length>0&&<circle key={segment.label} cx="90" cy="90" r="70" fill="none" stroke={segment.color}
+                  strokeWidth="17" pathLength="100" strokeDasharray={`${length} 100`}
+                  strokeDashoffset={-start} transform="rotate(-90 90 90)"/>;
+              })}
+            </svg>
+            <div><strong>{total?`${pct(progress.submitted,total)}%`:"—"}</strong><span>submitted</span></div>
+          </div>
+          <div className="approval-legend overview-tds-legend">
+            {segments.map(segment=><div key={segment.label}><Dot color={segment.color}/><span>{segment.label}</span><b>{segment.count}</b></div>)}
+          </div>
+        </div>
+        <div className="chart-footer"><span>{progress.submitted} of {total} submitted</span><button onClick={()=>open("tds")}>View submissions<ChevronRight size={13}/></button></div>
       </Card>
 
       <Card title="Procurement stages" subtitle="Where each material package stands" action={()=>open("procurement")} className="procurement-card">
@@ -46,7 +76,7 @@ export default function Overview({project:p,onOpen}:{project:Project,onOpen:Open
 
       <Card title="Progress by trade" subtitle="Approved submissions and orders placed" action={()=>open("tds")} className="trade-chart-card">
         <div className="chart-legend trade-key"><span><i className="trade-key-solid"/>TDS approved</span><span><i className="trade-key-soft"/>Orders placed</span><span>Colour identifies the trade</span></div>
-        <div className="trade-chart colourful-trades"><div className="trade-scale"><span>0%</span><span>50%</span><span>100%</span></div>{a.byTrade.filter(t=>t.total>0).map(t=><div className="trade-chart-row" key={t.name} style={{"--trade-color":tradeColor(t.name)} as React.CSSProperties}><button className="trade-name" onClick={()=>open("tds",t.name)}><Dot color={tradeColor(t.name)}/>{t.name}</button><div className="trade-pair">{[{n:t.approved,label:"TDS approved",short:"TDS",view:"tds" as const,status:"All approvals"},{n:t.ordered,label:"Ordered",short:"Orders",view:"procurement" as const,status:"Ordered"}].map((s,i)=><button key={s.label} className={`trade-bar ${i?"orders":"approvals"}`} aria-label={`${t.name}: ${s.n} of ${t.total} ${s.label}`} onClick={()=>open(s.view,t.name,s.status)}><span className="trade-bar-label">{s.short}</span><span className="trade-track"><i style={{width:`${pct(s.n,t.total)}%`,background:tradeColor(t.name),opacity:i?.48:1}}/></span><span className="trade-ratio">{s.n}<em>/{t.total}</em></span></button>)}</div></div>)}</div>
+        <div className="trade-chart colourful-trades"><div className="trade-scale"><span>0%</span><span>50%</span><span>100%</span></div>{a.byTrade.filter(t=>t.total>0).map(t=><div className="trade-chart-row" key={t.name} style={{"--trade-color":tradeColor(t.name)} as React.CSSProperties}><button className="trade-name" onClick={()=>open("tds",t.name)}><Dot color={tradeColor(t.name)}/>{t.name}</button><div className="trade-pair">{[{n:t.approved,total:t.tdsTotal,label:"TDS approved",short:"TDS",view:"tds" as const,status:"All approvals"},{n:t.ordered,total:t.procurementTotal,label:"Ordered",short:"Orders",view:"procurement" as const,status:"Ordered"}].map((s,i)=><button key={s.label} className={`trade-bar ${i?"orders":"approvals"}`} aria-label={`${t.name}: ${s.n} of ${s.total} ${s.label}`} onClick={()=>open(s.view,t.name,s.status)}><span className="trade-bar-label">{s.short}</span><span className="trade-track"><i style={{width:`${pct(s.n,s.total)}%`,background:tradeColor(t.name),opacity:i?.48:1}}/></span><span className="trade-ratio">{s.n}<em>/{s.total}</em></span></button>)}</div></div>)}</div>
         <p className="chart-note">Approval includes comments. Orders include LOI, PO and delivered packages.</p>
       </Card>
 
