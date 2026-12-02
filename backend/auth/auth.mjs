@@ -39,7 +39,10 @@ export function getAuth(){
   }
   return globalThis.dashAdminAuth;
 }
+// Stand-in session used while AUTH_DISABLED=true (local development only, see config.mjs).
+const localSession={user:{email:'local admin (auth off)',emailVerified:true}};
 export async function getAdmin(headers){
+  if(authSettings().authDisabled)return localSession;
   const session=await getAuth().api.getSession({headers});
   return session?.user?.emailVerified&&session.user.email.toLowerCase()===authSettings().adminEmail?session:null;
 }
@@ -59,6 +62,7 @@ export async function consumeThrottle(key,seconds,max){
 }
 
 export async function getViewer(headers){
+ if(authSettings().authDisabled)return localSession;
  const session=await getAuth().api.getSession({headers});
  return session?.user?.emailVerified&&isInvited(authSettings(),session.user.email)?session:null;
 }

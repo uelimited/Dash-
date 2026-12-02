@@ -10,12 +10,15 @@ import MonthlyPage from "./pages/monthly-page";
 import SitePage from "./pages/site-page";
 import DesignPage from "./pages/design-page";
 import ProjectDetailsPage from "./pages/settings-page";
-const pageComponents={overview:OverviewPage,tds:TdsPage,procurement:ProcurementPage,costs:OverviewPage,design:DesignPage,monthly:MonthlyPage,site:SitePage,settings:ProjectDetailsPage,sources:OverviewPage};
+import TrackersPage from "./pages/trackers-page";
+import TdsTrackerPage from "./pages/tds-tracker-page";
+import ProcurementTrackerPage from "./pages/procurement-tracker-page";
+const pageComponents={overview:OverviewPage,tds:TdsPage,procurement:ProcurementPage,costs:OverviewPage,design:DesignPage,monthly:MonthlyPage,site:SitePage,settings:ProjectDetailsPage,sources:OverviewPage,trackers:TrackersPage,trackersTds:TdsTrackerPage,trackersProcurement:ProcurementTrackerPage};
 
 import {workspaceRequest} from "@/lib/local-workspace";
 
 import React, { useEffect, useRef, useState } from "react";
-import { CalendarDays, LayoutGrid, Files, ShoppingBag, Wallet, Box, Building2, Settings2, ChevronRight, ArrowUpRight, X, Plus, Menu, Check, ArrowLeft, FileSpreadsheet, Link as LinkIcon } from "lucide-react";
+import { CalendarDays, LayoutGrid, Files, ShoppingBag, Wallet, Box, Building2, Settings2, ChevronRight, ArrowUpRight, X, Plus, Menu, Check, ArrowLeft, FileSpreadsheet, Link as LinkIcon, ClipboardList } from "lucide-react";
 import { Project, Row, Workspace, ordered, hasBudget, hasOrderValue, variance, money, dateLabel, uid } from "@/lib/project";
 
 import { defaultRow } from "@/lib/fields";
@@ -30,13 +33,14 @@ import { comparableOrder } from "@/lib/overview";
 
 const navigation = [
   {id:"overview",label:"Overview",icon:LayoutGrid},
+  {id:"trackers",label:"Trackers",icon:ClipboardList},
   {id:"tds",label:"TDS",icon:Files},
   {id:"procurement",label:"Procurement",icon:ShoppingBag},
   {id:"design",label:"Design",icon:Box},
   {id:"monthly",label:"Monthly work register",icon:CalendarDays},
   {id:"site",label:"Site register",icon:Building2},
 ] as const;
-const titles:Record<View,string>={overview:"Overview",tds:"Technical submissions",procurement:"Procurement",costs:"Project costs",design:"Design",monthly:"Monthly work register",site:"Site register",settings:"Project details",sources:"Source files"};
+const titles:Record<View,string>={overview:"Overview",tds:"Technical submissions",procurement:"Procurement",costs:"Project costs",design:"Design",monthly:"Monthly work register",site:"Site register",settings:"Project details",sources:"Source files",trackers:"Trackers",trackersTds:"TDS Tracker",trackersProcurement:"Procurement Tracker"};
 
 export default function Dashboard({workspace,setWorkspace,version,projectId,view}:{workspace:Workspace;setWorkspace:React.Dispatch<React.SetStateAction<Workspace>>;version:React.MutableRefObject<number>;projectId:string;view:View}){
   const {canEdit}=useAuth();
@@ -100,11 +104,11 @@ export default function Dashboard({workspace,setWorkspace,version,projectId,view
       <div className="brand"><span className="brand-mark">u</span><span>Project Control</span></div>
       <a className="back-to-projects" href="/"><ArrowLeft size={15}/>All projects</a>
       <div className="project-name"><span>{p.name}</span><small>{p.code}{p.location?` · ${p.location}`:p.type!=="Other"?` · ${p.type}`:""}</small></div>
-      <nav>{navigation.map((n,i)=><React.Fragment key={n.id}>{i===3&&<div className="nav-divider"/>}<button className={view===n.id?"selected":""} onClick={()=>go(n.id)}><n.icon size={18} strokeWidth={1.65}/>{n.label}</button></React.Fragment>)}</nav>
+      <nav>{navigation.map((n,i)=><React.Fragment key={n.id}>{i===4&&<div className="nav-divider"/>}<button className={view===n.id||(n.id==="trackers"&&view.startsWith("trackers"))?"selected":""} onClick={()=>go(n.id)}><n.icon size={18} strokeWidth={1.65}/>{n.label}</button></React.Fragment>)}</nav>
       <div className="sidebar-bottom"><button onClick={()=>go("settings")} className={view==="settings"?"selected":""}><Settings2 size={17}/>Project details</button><div className="sidebar-foot">Unique Engineers<small>{p.demo?"Sample project":"Private project"}</small></div></div>
     </aside>
     {mobileNav&&<button className="nav-scrim" aria-label="Close navigation" onClick={()=>setMobileNav(false)}/>}
-    <div className={`workspace ${view==="overview"?"overview-workspace":view==="costs"?"costs-workspace":view==="tds"||view==="procurement"?"register-workspace":""}`}>
+    <div className={`workspace ${view==="overview"?"overview-workspace":view==="costs"?"costs-workspace":view==="tds"||view==="procurement"||view==="trackersTds"||view==="trackersProcurement"?"register-workspace":view==="trackers"?"trackers-workspace":""}`}>
       <header className="topbar"><button className="menu-button icon-button" aria-label="Open navigation" onClick={()=>setMobileNav(!mobileNav)}><Menu size={20}/></button><span>MEPF <i/> Civil <i/> BMS / ELV</span><span>{saving?"Saving…":p.demo?"Sample data":p.history.length?"Saved in MySQL":"MySQL · No records added"}</span><AuthControls/></header>
       <main>
         {error&&<div className="error-banner" role="alert"><span>{error}</span>{!ready&&<a href="/signin-with-chatgpt?return_to=/" target="_top">Sign in</a>}<button aria-label="Dismiss error" className="icon-button" onClick={()=>setError("")}><X size={16}/></button></div>}

@@ -1,6 +1,7 @@
 import mysql from 'mysql2/promise';
 import {randomBytes} from 'node:crypto';
-import {readFile,writeFile} from 'node:fs/promises';
+import {readFile,writeFile,readdir} from 'node:fs/promises';
+import {existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {readConfig} from './config.mjs';
 
@@ -14,6 +15,19 @@ try {
   await connection.changeUser({database:'dash'});
   const schema=await readFile(new URL('schema.sql',import.meta.url),'utf8');
   for(const statement of schema.split(';').map(s=>s.trim()).filter(Boolean))await connection.query(statement);
+  // Tracker tables (shared first, then one schema.sql per tracker folder). CREATE IF NOT EXISTS only – existing data is kept.
+  const trackers=new URL('../trackers/',import.meta.url);
+  const trackerDirs=(await readdir(trackers,{withFileTypes:true})).filter(d=>d.isDirectory()).map(d=>d.name);
+  const trackerSchemas=[new URL('schema.sql',trackers),...trackerDirs.map(name=>new URL(`${name}/schema.sql`,trackers))];
+  for(const file of trackerSchemas){
+    const sql=await readFile(file,'utf8').catch(error=>{if(error.code==='ENOENT')return '';throw error;});
+    for(const statement of sql.replace(/^\s*--.*$/gm,'').split(';').map(s=>s.trim()).filter(Boolean))await connection.query(statement);
+  }
+  // Optional per-tracker migrate.mjs upgrades tables created by an older schema.sql.
+  for(const name of trackerDirs){
+    const migration=new URL(`${name}/migrate.mjs`,trackers);
+    if(existsSync(fileURLToPath(migration)))await (await import(migration.href)).default(connection);
+  }
   let config;
   try{config=readConfig(envFile);}catch{config=null;}
   if(!config){

@@ -6,7 +6,9 @@
     "build": "npm --prefix frontend run build",
     "start": "npm --prefix frontend run start",
     "db:setup": "powershell -NoProfile -File backend/setup-mysql.ps1",
-    "db:check": "npm --prefix backend run check"
+    "db:check": "npm --prefix backend run check",
+    "tracker:tds:import": "node backend/trackers/tds/import-excel.mjs",
+    "tracker:procurement:import": "node backend/trackers/procurement/import-excel.mjs"
   },
   "dependencies": {
     "mysql2": "^3.24.6",

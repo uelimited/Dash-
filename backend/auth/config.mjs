@@ -12,7 +12,9 @@ export function authSettings(){
  const allowedOrigins=[origin];
  const u=new URL(origin);
  if(['localhost','127.0.0.1'].includes(u.hostname)){u.hostname=u.hostname==='localhost'?'127.0.0.1':'localhost';allowedOrigins.push(u.origin);}
- return {adminEmail:String(v.ADMIN_EMAIL||'').trim().toLowerCase(),viewerEmails:String(v.VIEWER_EMAILS||'').split(',').map(e=>e.trim().toLowerCase()).filter(Boolean),requireLogin:process.env.NODE_ENV==='production'||v.REQUIRE_LOGIN==='true',secret:v.AUTH_SECRET||'',origin,allowedOrigins,emailjsServiceId:v.EMAILJS_SERVICE_ID||'',emailjsTemplateId:v.EMAILJS_TEMPLATE_ID||'',emailjsPublicKey:v.EMAILJS_PUBLIC_KEY||'',emailjsPrivateKey:v.EMAILJS_PRIVATE_KEY||''};
+ // AUTH_DISABLED=true in backend/auth/.env skips sign-in locally. It is ignored in production builds.
+ const authDisabled=v.AUTH_DISABLED==='true'&&process.env.NODE_ENV!=='production';
+ return {authDisabled,adminEmail:String(v.ADMIN_EMAIL||'').trim().toLowerCase(),viewerEmails:String(v.VIEWER_EMAILS||'').split(',').map(e=>e.trim().toLowerCase()).filter(Boolean),requireLogin:!authDisabled&&(process.env.NODE_ENV==='production'||v.REQUIRE_LOGIN==='true'),secret:v.AUTH_SECRET||'',origin,allowedOrigins,emailjsServiceId:v.EMAILJS_SERVICE_ID||'',emailjsTemplateId:v.EMAILJS_TEMPLATE_ID||'',emailjsPublicKey:v.EMAILJS_PUBLIC_KEY||'',emailjsPrivateKey:v.EMAILJS_PRIVATE_KEY||''};
 }
 export function mailReady(s=authSettings()){return !!(s.emailjsServiceId&&s.emailjsTemplateId&&s.emailjsPublicKey);}
 
