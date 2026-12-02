@@ -1,7 +1,6 @@
 "use client";
 import React,{useState} from "react";
 import ProjectDialog from "./project-dialog";
-import ProductivityPage from "./pages/productivity-page";
 import TdsProgress,{tdsSegments} from "./tds-progress";
 import {deleteWorkspaceProject} from "@/lib/local-workspace";
 import {ArrowUpRight,ArrowRight,BarChart3,Building2,Menu,Files,ShoppingBag,LayoutGrid,Search,FlaskConical,Layers3,Server,Flame,Wallet,Trash2} from "lucide-react";
@@ -21,7 +20,7 @@ function Updated({value}:{value:string}){
 function Progress({label,n,total,color}:{label:string;n:number;total:number;color:string}){
   return <div className="portfolio-progress"><div><span>{label}</span><b>{total?<>{n}<small> / {total}</small></>:<span className="not-entered">—</span>}</b></div><div className="portfolio-progress-track" aria-hidden="true"><i style={{width:`${pct(n,total)}%`,background:color}}/></div></div>;
 }
-export default function Portfolio({workspace,version,view}:{workspace:Workspace;version:number;view:"overview"|"productivity"}){
+export default function Portfolio({workspace,version,view,PortfolioPage}:{workspace:Workspace;version:number;view:"overview"|"productivity";PortfolioPage?:React.ComponentType<{workspace:Workspace}>}){
   const [mobileNav,setMobileNav]=useState(false);
   const canEdit=true;
   const [search,setSearch]=useState("");
@@ -39,7 +38,7 @@ export default function Portfolio({workspace,version,view}:{workspace:Workspace;
     <aside className="sidebar"><div className="brand"><span className="brand-mark">u</span><span>Project Control</span></div><div className="project-name"><span>Unique Engineers</span><small>Project portfolio</small></div><nav><a className={view==="overview"?"selected":undefined} href="/" aria-current={view==="overview"?"page":undefined}><LayoutGrid size={18}/>Overview</a><a className={view==="productivity"?"selected":undefined} href="/productivity" aria-current={view==="productivity"?"page":undefined}><BarChart3 size={18}/>Productivity Analysis</a></nav><div className="portfolio-nav-label">Projects</div><nav className="portfolio-project-nav">{a.projects.map((s,i)=><a key={s.project.id} href={projectHref(s.project.id)}><i style={{background:accents[appearance(s.project.id)]}}/><span>{s.project.name}</span><ArrowUpRight size={13}/></a>)}</nav><div className="sidebar-bottom">{samples.map(p=><a key={p.id} className="sample-link" href={projectHref(p.id)}><FlaskConical size={16}/>{samples.length===1?"Sample dashboard":p.name}</a>)}<div className="sidebar-foot">Unique Engineers<small>Private workspace</small></div></div></aside>
     {mobileNav&&<button className="nav-scrim" aria-label="Close navigation" onClick={()=>setMobileNav(false)}/>}
     <div className="workspace portfolio-workspace"><header className="topbar"><button className="menu-button icon-button" aria-label="Open navigation" onClick={()=>setMobileNav(!mobileNav)}><Menu size={20}/></button><span>All projects</span><div className="portfolio-top-actions"><span>{a.projects.length} projects · INR · Excluding GST</span></div></header><main>
-      {view==="productivity"?<><div className="page-heading"><div><p className="eyebrow">Unique Engineers</p><h1>Productivity Analysis</h1></div></div><ProductivityPage workspace={workspace}/></>:<>
+      {PortfolioPage?<><div className="page-heading"><div><p className="eyebrow">Unique Engineers</p><h1>Productivity Analysis</h1></div></div><PortfolioPage workspace={workspace}/></>:<>
       <div className="page-heading"><div><p className="eyebrow">Unique Engineers</p><h1>Project overview</h1><p className="portfolio-subtitle">TDS and procurement across your projects.</p></div><div className="portfolio-heading-actions"><span className="portfolio-count">{a.projects.length} projects</span>{canEdit&&<button className="btn primary" onClick={()=>setAdding(true)}>Add project</button>}</div></div>
       {canEdit&&adding&&<ProjectDialog onClose={()=>setAdding(false)}/>}{error&&<p role="alert" className="form-error">{error}</p>}<div className="portfolio-metrics">
         <div><span><Layers3 size={16}/>Projects</span><strong>{a.projects.length}</strong><small>{a.withRecords} with records · {a.projects.length-a.withRecords} awaiting records</small></div>

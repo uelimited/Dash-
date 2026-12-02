@@ -32,7 +32,7 @@ export function fields(kind:string,p:Project):Field[]{const fronts=[...new Set(p
    f("name","Person"),f("role","Role","text",undefined,true),
    {...f("manager","Reports to","select",["",...people.map(person=>person.id)]),
     optionLabels:{"":"No manager",...Object.fromEntries(people.map(person=>[person.id,person.name?`${person.name} · ${person.role}`:person.role]))}},
-   f("contact","Contact"),f("notes","Notes","textarea")
+   f("department","Department"),f("contact","Contact"),f("notes","Notes","textarea")
   ];
  }
  if(kind==="fronts")return [f("name","Front name","text",undefined,true),f("trade","Trade","select",p.trades,true),f("availability","Availability","select",["Available","Partial","Blocked","Not released"],true),f("progress","Actual progress (%)","number",undefined,true,"Details",100),f("planned","Planned progress (%)","number",undefined,true,"Details",100),f("firstFix","First fix (%)","number",undefined,false,"Details",100),f("secondFix","Second fix (%)","number",undefined,false,"Details",100),f("testing","Testing (%)","number",undefined,false,"Details",100),f("start","Planned start","date"),f("finish","Planned finish","date"),f("owner","Owner"),f("notes","Blocker / remarks","textarea")];

@@ -1,23 +1,12 @@
 "use client";
 import MaterialDetail from "./material-detail";
-import type {View} from "./pages/types";
-import {pagePaths} from "./pages/types";
-import OverviewPage from "./pages/overview-page";
-import TdsPage from "./pages/tds-page";
-import ProcurementPage from "./pages/procurement-page";
-import MonthlyPage from "./pages/monthly-page";
-import SiteSection from "./pages/site-section";
-import CostsPage from "./pages/costs-page";
-import SourceFilesPage from "./pages/sources-page";
-import FocusPage from "./pages/focus-page";
-import DesignPage from "./pages/design-page";
-import ProjectDetailsPage from "./pages/settings-page";
-const pageComponents={overview:OverviewPage,tds:TdsPage,procurement:ProcurementPage,costs:CostsPage,design:DesignPage,monthly:MonthlyPage,site:SiteSection,sources:SourceFilesPage,focus:FocusPage,"site-org":SiteSection,"site-setup":SiteSection,settings:ProjectDetailsPage};
+import { pagePaths, type PageProps } from '@/lib/page-navigation';
+import type { ComponentType } from 'react';
 
 import {workspaceRequest} from "@/lib/local-workspace";
 
 import React, { useEffect, useRef, useState } from "react";
-import { CalendarDays, Compass, Network, LayoutGrid, Files, ShoppingBag, Wallet, Box, Building2, Settings2, ChevronRight, ArrowUpRight, X, Plus, Menu, Check, ArrowLeft, FileSpreadsheet, Link as LinkIcon } from "lucide-react";
+import { CalendarDays, Compass, LayoutGrid, Files, ShoppingBag, Wallet, Box, Building2, Settings2, ChevronRight, ArrowUpRight, X, Plus, Menu, Check, ArrowLeft, FileSpreadsheet, Link as LinkIcon } from "lucide-react";
 import { Project, Row, Workspace, ordered, hasBudget, hasOrderValue, variance, money, dateLabel, uid } from "@/lib/project";
 
 import { defaultRow } from "@/lib/fields";
@@ -52,15 +41,13 @@ const navigation = [
   {id:"procurement",label:"Procurement",icon:ShoppingBag},
   {id:"design",label:"Design",icon:Box},
   {id:"costs",label:"Costs",icon:Wallet},
-  {id:"monthly",label:"Monthly work register",icon:CalendarDays},
+  {id:"monthly",label:"Weekly targets",icon:CalendarDays},
   {id:"site",label:"Site",icon:Building2},
-  {id:"site-org",label:"Site org",icon:Network},
 ] as const;
-const titles:Record<View,string>={overview:"Overview",focus:"Next focus","site-org":"Site org","site-setup":"Site setup",tds:"Technical submissions",procurement:"Procurement",costs:"Project costs",design:"Design",monthly:"Monthly work register",site:"Site",settings:"Project details",sources:"Source files"};
+const titles:Record<PageProps["view"],string>={overview:"Overview",focus:"Next focus","site-org":"Site org","site-setup":"Site setup","site-stock":"Site stock",tds:"Technical submissions",procurement:"Procurement",costs:"Project costs",design:"Design",monthly:"Weekly targets",site:"Site",settings:"Project details",sources:"Source files"};
 
-export default function Dashboard({workspace,setWorkspace,version,projectId,view}:{workspace:Workspace;setWorkspace:React.Dispatch<React.SetStateAction<Workspace>>;version:React.MutableRefObject<number>;projectId:string;view:View}){
+export default function Dashboard({workspace,setWorkspace,version,projectId,view,ProjectPage}:{workspace:Workspace;setWorkspace:React.Dispatch<React.SetStateAction<Workspace>>;version:React.MutableRefObject<number>;projectId:string;view:PageProps["view"];ProjectPage:ComponentType<PageProps>}){
   const canEdit=true;
-  const ActivePage=pageComponents[view];
   const [registerFilters,setRegisterFilters]=useState(()=>{
     const query=new URLSearchParams(window.location.search);
     const trades=query.getAll("trade").filter(trade=>trade&&trade!=="All trades");
@@ -76,11 +63,11 @@ export default function Dashboard({workspace,setWorkspace,version,projectId,view
   const [mobileNav,setMobileNav]=useState(false);
   const p=workspace.projects.find(project=>project.id===projectId)!;
 
-  const activeNav=view==="site-setup"?"site":view;
+  const activeNav=view==="site-setup"||view==="site-org"||view==="site-stock"?"site":view;
 
   useEffect(()=>{if(message){const timer=setTimeout(()=>setMessage(""),3000);return()=>clearTimeout(timer);}},[message]);
 
-  function go(next:View,selectedTrade="All trades",selectedStatus="All statuses",workStage="All work stages",selectedBudget="All budgets"){
+  function go(next:PageProps["view"],selectedTrade="All trades",selectedStatus="All statuses",workStage="All work stages",selectedBudget="All budgets"){
     const query=new URLSearchParams({project:projectId,trade:selectedTrade,status:selectedStatus,workStage,budget:selectedBudget});
     window.location.assign(pagePaths[next]+"?"+query.toString());
   }
@@ -129,7 +116,7 @@ export default function Dashboard({workspace,setWorkspace,version,projectId,view
     if(await saveProject({...p,[key]:remaining},`${drawer.row.name} removed`))setDrawer(null);
   }
   function edit(kind:string,row:Row){if(!canEdit)return;setError("");setDrawer({kind,row});}
-  function add(kind:string){if(!canEdit)return;setError("");setDrawer({kind,row:defaultRow(kind,p),isNew:true});}
+  function add(kind:string,initial?:Partial<Row>){if(!canEdit)return;setError("");setDrawer({kind,row:{...defaultRow(kind,p),...initial} as Row,isNew:true});}
 
   function openRow(section:RegisterSection,row?:Row){if(!canEdit)return;setDetail(null);setRowEditor({section,row:row||{...emptyRegisterRow(section,`${section==="design"?"DWG":"MAT"}-${crypto.randomUUID()}`),trade:p.trades[0]||""},isNew:!row});}
 
@@ -149,7 +136,7 @@ export default function Dashboard({workspace,setWorkspace,version,projectId,view
         <div className="page-heading"><div><p className="eyebrow">{p.name}</p><h1>{titles[view]}</h1></div><span className="reporting-date">Reporting date · {dateLabel(p.asOf)}</span></div>
 
 
-        <ActivePage key={p.id} p={p} workspaceVersion={version.current} view={view} go={go} openRow={openRow} edit={edit} add={add} registerFilters={registerFilters} setRegisterFilters={setRegisterFilters} setDetail={setDetail}/>
+        <ProjectPage key={p.id} p={p} workspaceVersion={version.current} view={view} go={go} openRow={openRow} edit={edit} add={add} saveProject={saveProject} registerFilters={registerFilters} setRegisterFilters={setRegisterFilters} setDetail={setDetail}/>
 
         <footer><span>{p.name} · {p.code}</span><span>INR · Excluding GST</span></footer>
       </main>

@@ -1,3 +1,4 @@
+import type { SiteOrgBoard } from "./site-org";
 import type {ProductivityRecord} from './productivity';
 
 export const TRADES = ["HVAC", "Electrical", "Plumbing", "Firefighting", "Civil", "BMS", "ELV"];
@@ -7,7 +8,7 @@ export type Row = { id: string; [key: string]: any };
 export const inRegister = (row: Row, section: "tds"|"procurement") => !Array.isArray(row.registerSections) || row.registerSections.includes(section);
 export type WorkbookColumn = {key:string;label:string;group:string;procurement:boolean;field?:string};
 export type TrackerWorkbookLayout = {materialLabel:string;columns:WorkbookColumn[]};
-export type Project = { id: string; name: string; code: string; client: string; location: string; type: string; demo: boolean; start: string; end: string; asOf: string; contract: number; budget: number|null; retention: number|null; paymentDays: number|null; advance: number|null; monthlyAllowance: number; notes: string; trades: string[]; stock: Row[]; siteSetup?: Row[]; siteVendors?: Row[]; sitePeople?: Row[]; monthly: Row[]; items: Row[]; design: Row[]; fronts: Row[]; milestones: Row[]; expenses: Row[]; bills: Row[]; recurring: Row[]; history: Row[]; sources?: Record<string,SourceInfo>; appliedUpdates?: string[]; trackerWorkbook?: TrackerWorkbookLayout; procurementWorkbook?: TrackerWorkbookLayout; };
+export type Project = { id: string; name: string; code: string; client: string; location: string; type: string; demo: boolean; start: string; end: string; asOf: string; contract: number; budget: number|null; retention: number|null; paymentDays: number|null; advance: number|null; monthlyAllowance: number; notes: string; trades: string[]; stock: Row[]; siteSetup?: Row[]; siteVendors?: Row[]; sitePeople?: Row[]; siteOrgBoard?: SiteOrgBoard; monthly: Row[]; items: Row[]; design: Row[]; fronts: Row[]; milestones: Row[]; expenses: Row[]; bills: Row[]; recurring: Row[]; history: Row[]; sources?: Record<string,SourceInfo>; appliedUpdates?: string[]; trackerWorkbook?: TrackerWorkbookLayout; procurementWorkbook?: TrackerWorkbookLayout; };
 export type Workspace = { projects: Project[]; productivity?: ProductivityRecord[] };
 export type SourceInfo = { file:string; sheet:string; asOf:string; updatedAt:string; rows:number; preservedManualFields?:number; note?:string };
 export const uid = () => typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `r${Date.now()}${Math.random().toString(16).slice(2)}`;

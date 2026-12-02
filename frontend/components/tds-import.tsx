@@ -3,7 +3,7 @@
 import {useEffect,useId,useRef,useState} from "react";
 import {Upload} from "lucide-react";
 import {workspaceEvent,type SavedWorkspace} from "@/lib/local-workspace";
-import type {TdsPreview,TdsImportEntry,ImportRow} from "@/lib/server-tds-import";
+import type {TdsPreview,TdsImportEntry,ImportRow} from "@/app/api/tds-import/server-tds-import";
 
 import type {RegisterSection} from "@/lib/register-schema";
 

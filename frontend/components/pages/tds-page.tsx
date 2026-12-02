@@ -1,6 +1,0 @@
-"use client";
-import RegisterDashboard from "../register-dashboard";
-import type {PageProps} from "./types";
-export default function TdsPage({p,workspaceVersion,registerFilters,setRegisterFilters,setDetail,openRow,go}:PageProps){
-  return <RegisterDashboard section="tds" project={p} workspaceVersion={workspaceVersion} filters={registerFilters} onFilters={setRegisterFilters} onDetail={setDetail} onEdit={row=>openRow("tds",row)} onAdd={()=>openRow("tds")} onSources={()=>go("sources")}/>;
-}
