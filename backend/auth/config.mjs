@@ -8,7 +8,7 @@ export function authDirectory(){
 export function authSettings(){
  let v={};try{v=parse(readFileSync(path.join(authDirectory(),'.env')));}catch{}
  v={...v,...process.env};
- const origin=v.AUTH_ORIGIN||'http://localhost:3001';
+ const origin=v.AUTH_ORIGIN||'http://localhost:3000';   // the dev server's address (frontend/scripts/dev.mjs)
  const allowedOrigins=[origin];
  const u=new URL(origin);
  if(['localhost','127.0.0.1'].includes(u.hostname)){u.hostname=u.hostname==='localhost'?'127.0.0.1':'localhost';allowedOrigins.push(u.origin);}
