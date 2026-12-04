@@ -3,8 +3,7 @@
 //   npm run tracker:tds:import -- "C:\path\to\TDS_Tracker_MAS_Format.xlsx" --project "<project code from the Dash home page>" [--replace]
 // Without --replace, an existing project that already has TDS items is left untouched.
 import {randomUUID} from 'node:crypto';
-import mysql from 'mysql2/promise';
-import {readConfig} from '../../mysql/config.mjs';
+import {openConnection} from '../../database/database.mjs';
 import {openWorkbook,readSheet,text,oneOf,int,date,quantity} from '../xlsx.mjs';
 
 const SERVICES=['FPS','PHE','ELE','FAVA','HVAC'];
@@ -71,14 +70,14 @@ if(dryRun){
   console.log(JSON.stringify({count:items.length,first:items[0],sample:items.slice(20,23).map(i=>[i.sNo,i.documentNo,i.quantity,i.revisions[0].targetDate,i.revisions.length]),warnings},null,1));
   process.exit(0);
 }
-const db=await mysql.createConnection(readConfig());
+const db=openConnection();
 try{
   await db.beginTransaction();
   // TDS data always belongs to a project created on the Dash home page.
   const [dash]=await db.query('SELECT id,name,code FROM dash_projects WHERE id=? OR LOWER(code)=LOWER(?)',[projectArg,projectArg]);
   if(dash.length!==1)throw new Error(`No single Dash project matches "${projectArg}". Use the project code shown on the home page.`);
   const {id:projectId,name,code}=dash[0];
-  await db.execute('INSERT IGNORE INTO tracker_projects (id,code,name) VALUES (?,?,?)',[projectId,code,name]);
+  await db.execute('INSERT OR IGNORE INTO tracker_projects (id,code,name) VALUES (?,?,?)',[projectId,code,name]);
   const [[{count}]]=await db.query('SELECT COUNT(*) AS count FROM tracker_tds_items WHERE project_id=?',[projectId]);
   if(count&&!replace)throw new Error(`Project ${code} already has ${count} TDS items. Re-run with --replace to overwrite them.`);
   await db.execute('DELETE FROM tracker_tds_items WHERE project_id=?',[projectId]);

@@ -2,8 +2,7 @@
 // Usage of each importer: npm run tracker:<name>:import -- "<file.xlsx>" --project "<project code>" [--replace] [--dry-run]
 // Without --replace, a project that already has items is left untouched.
 import {randomUUID} from 'node:crypto';
-import mysql from 'mysql2/promise';
-import {readConfig} from '../mysql/config.mjs';
+import {openConnection} from '../database/database.mjs';
 
 export function importArgs(){
   const args=process.argv.slice(2);
@@ -20,13 +19,13 @@ export async function saveItems({table,label,items,warnings,project,replace,dryR
   if(!items.length)throw new Error('No rows were found in the sheet. Nothing was imported.');
   if(dryRun){console.log(JSON.stringify({count:items.length,first:items[0],warnings},null,1));return;}
   const columns=Object.keys(items[0]);
-  const db=await mysql.createConnection(readConfig());
+  const db=openConnection();
   try{
     await db.beginTransaction();
     const [dash]=await db.query('SELECT id,name,code FROM dash_projects WHERE id=? OR LOWER(code)=LOWER(?)',[project,project]);
     if(dash.length!==1)throw new Error(`No single Dash project matches "${project}". Use the project code shown on the home page.`);
     const {id:projectId,name,code}=dash[0];
-    await db.execute('INSERT IGNORE INTO tracker_projects (id,code,name) VALUES (?,?,?)',[projectId,code,name]);
+    await db.execute('INSERT OR IGNORE INTO tracker_projects (id,code,name) VALUES (?,?,?)',[projectId,code,name]);
     const [[{count}]]=await db.query(`SELECT COUNT(*) AS count FROM ${table} WHERE project_id=?`,[projectId]);
     if(count&&!replace)throw new Error(`Project ${code} already has ${count} ${label}. Re-run with --replace to overwrite them.`);
     await db.execute(`DELETE FROM ${table} WHERE project_id=?`,[projectId]);

@@ -1,9 +1,9 @@
 import type {Workspace} from './project';
 
-// Retained only to recover the pre-MySQL browser records. New saves use the API.
+// Retained only to recover the browser records saved before the shared database. New saves use the API.
 export const storageKey='unique-engineers-project-control-v1';
 export const workspaceEvent='project-workspace-updated';
-export type SavedWorkspace={workspace:Workspace;version:number;initialized:boolean;storage:'mysql'};
+export type SavedWorkspace={workspace:Workspace;version:number;initialized:boolean;storage:'sqlite'};
 
 export async function workspaceRequest(options:RequestInit={}){
   const method=options.method||'GET';

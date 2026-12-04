@@ -5,8 +5,7 @@
 // Worked-out columns (Expected Delivery, Total Delivered, Balance, Delivery %, Current Stage) are not imported: Dash works them out.
 // TDS Status is not imported either: Dash reads it live from the TDS tracker by Document No.
 import {randomUUID} from 'node:crypto';
-import mysql from 'mysql2/promise';
-import {readConfig} from '../../mysql/config.mjs';
+import {openConnection} from '../../database/database.mjs';
 import {openWorkbook,readSheet,text,oneOf,int,num,date,quantity} from '../xlsx.mjs';
 
 const SERVICES=['FPS','PHE','ELE','FAVA','HVAC'];
@@ -73,13 +72,13 @@ if(dryRun){
   console.log(JSON.stringify({count:items.length,first:items[0],withLots:items.filter(i=>i.lots.length).length,ordered:items.filter(i=>i.poDate).length,warnings},null,1));
   process.exit(0);
 }
-const db=await mysql.createConnection(readConfig());
+const db=openConnection();
 try{
   await db.beginTransaction();
   const [dash]=await db.query('SELECT id,name,code FROM dash_projects WHERE id=? OR LOWER(code)=LOWER(?)',[projectArg,projectArg]);
   if(dash.length!==1)throw new Error(`No single Dash project matches "${projectArg}". Use the project code shown on the home page.`);
   const {id:projectId,name,code}=dash[0];
-  await db.execute('INSERT IGNORE INTO tracker_projects (id,code,name) VALUES (?,?,?)',[projectId,code,name]);
+  await db.execute('INSERT OR IGNORE INTO tracker_projects (id,code,name) VALUES (?,?,?)',[projectId,code,name]);
   const [[{count}]]=await db.query('SELECT COUNT(*) AS count FROM tracker_procurement_items WHERE project_id=?',[projectId]);
   if(count&&!replace)throw new Error(`Project ${code} already has ${count} procurement items. Re-run with --replace to overwrite them.`);
   await db.execute('DELETE FROM tracker_procurement_items WHERE project_id=?',[projectId]);

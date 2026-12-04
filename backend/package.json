@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "setup": "node mysql/setup.mjs",
-    "check": "node mysql/check.mjs"
+    "setup": "node database/setup.mjs",
+    "check": "node database/setup.mjs --check"
   },
   "dependencies": {
     "@azure/msal-node": "^7.2.0",

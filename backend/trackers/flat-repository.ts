@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import type {PoolConnection, RowDataPacket, ResultSetHeader} from 'mysql2/promise';
+import type {PoolConnection, RowDataPacket, ResultSetHeader} from '../database/database.mjs';
 import {trackerPool} from './db';
 import {idValid,versionValid,transaction,ensureProject,databaseError} from './common';
 import {validateFlat,FlatValidationError,type FlatField,type FlatItem,type FlatPayload,type FlatValues} from '../../frontend/trackers/shared/flat';
@@ -18,7 +18,7 @@ export function flatRepository({table,fields,noun,tracker,docKey,legacy={}}:{tab
     id:row.id,projectId:row.project_id,position:row.position,version:row.version,
   } as FlatItem);
   const label=(v:FlatValues)=>String((docKey&&v[docKey])||noun);
-  const project=(c:Pick<PoolConnection,'query'|'execute'>,id:string)=>ensureProject(c,id,()=>new FlatValidationError('Project not found.',404));
+  const project=(c:Pick<PoolConnection,'query'|'execute'>,id:string,create=true)=>ensureProject(c,id,()=>new FlatValidationError('Project not found.',404),{create});
   const loadItem=async(c:PoolConnection,id:string)=>{const [rows]=await c.query<RowDataPacket[]>(`SELECT * FROM ${table} WHERE id=?`,[id]);return toItem(rows[0]);};
   const validate=(raw:unknown)=>validateFlat(fields,raw,noun);
 
@@ -32,7 +32,7 @@ export function flatRepository({table,fields,noun,tracker,docKey,legacy={}}:{tab
     async read(projectId:string|null):Promise<FlatPayload>{
       if(!idValid(projectId))throw new FlatValidationError(`Open the ${tracker} from a project.`);
       const pool=trackerPool();
-      const p=await project(pool,projectId);
+      const p=await project(pool,projectId,false);
       const [rows]=await pool.query<RowDataPacket[]>(`SELECT * FROM ${table} WHERE project_id=? ORDER BY position`,[p.id]);
       return {project:p,items:rows.map(toItem)};
     },
@@ -41,7 +41,6 @@ export function flatRepository({table,fields,noun,tracker,docKey,legacy={}}:{tab
       const input=validate(raw);
       return transaction(async c=>{
         await project(c,projectId);
-        await c.query('SELECT id FROM tracker_projects WHERE id=? FOR UPDATE',[projectId]);
         const [max]=await c.query<RowDataPacket[]>(`SELECT COALESCE(MAX(position)+1,0) AS next FROM ${table} WHERE project_id=?`,[projectId]);
         const id=randomUUID();
         await c.execute(`INSERT INTO ${table} (id,project_id,position,${columnList}) VALUES (?,?,?,${fields.map(()=>'?').join(',')})`,[id,projectId,Number(max[0].next),...values(input)]);

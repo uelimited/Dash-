@@ -23,7 +23,7 @@ export default function ProjectControl({view='overview'}:{view?:View}){
       if(pending||document.hidden)return;
       pending=true;
       try{const response=await workspaceRequest();const data=await response.json();if(!response.ok)throw new Error(data.error);receive(data);}
-      catch(e){if(active)setError(e instanceof Error?e.message:'Unable to connect to MySQL.');}
+      catch(e){if(active)setError(e instanceof Error?e.message:'Unable to open the project database.');}
       finally{pending=false;}
     }
     const changed=(event:Event)=>receive((event as CustomEvent<SavedWorkspace>).detail);
@@ -32,8 +32,8 @@ export default function ProjectControl({view='overview'}:{view?:View}){
     void refresh();const interval=window.setInterval(refresh,5000);
     return()=>{active=false;clearInterval(interval);window.removeEventListener(workspaceEvent,changed);window.removeEventListener('focus',focused);document.removeEventListener('visibilitychange',focused);};
   },[]);
-  if(!ready)return <div className="portfolio-loading"><div className="brand"><span className="brand-mark">u</span>Project Control</div>{error?<div role="alert"><h1>Projects could not be loaded</h1><p>{error}</p><a className="btn" href="">Try again</a></div>:<p role="status">Loading your projects from MySQL…</p>}</div>;
+  if(!ready)return <div className="portfolio-loading"><div className="brand"><span className="brand-mark">u</span>Project Control</div>{error?<div role="alert"><h1>Projects could not be loaded</h1><p>{error}</p><a className="btn" href="">Try again</a></div>:<p role="status">Loading your projects…</p>}</div>;
   if(needsImport)return <DatabaseStart/>;
   if(selected&&!workspace.projects.some(p=>p.id===selected))return <div className="portfolio-loading"><h1>Project not found</h1><p>This project may have been deleted.</p><a className="btn primary" href="/">All projects</a></div>;
-  return <>{error&&<div className="database-offline" role="alert">MySQL connection interrupted. Showing the last loaded records. {error}</div>}{selected?<Dashboard view={view} key={selected} projectId={selected} workspace={workspace} setWorkspace={setWorkspace} version={version}/>:<Portfolio workspace={workspace} version={version.current}/>}</>;
+  return <>{error&&<div className="database-offline" role="alert">Database connection interrupted. Showing the last loaded records. {error}</div>}{selected?<Dashboard view={view} key={selected} projectId={selected} workspace={workspace} setWorkspace={setWorkspace} version={version}/>:<Portfolio workspace={workspace} version={version.current}/>}</>;
 }

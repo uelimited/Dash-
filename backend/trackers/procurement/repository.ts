@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import type {PoolConnection, RowDataPacket, ResultSetHeader} from 'mysql2/promise';
+import type {PoolConnection, RowDataPacket, ResultSetHeader} from '../../database/database.mjs';
 import {trackerPool} from '../db';
 import {syncMaterial,deleteMaterial,type Material} from '../material-sync';
 import {idValid,versionValid,transaction,ensureProject as ensureTrackerProject,databaseError} from '../common';
@@ -21,7 +21,7 @@ const NEWER=new Set(['priority','rfq_status','rfq_target_date','comparison_targe
 let missing:Set<string>|null=null;
 async function missingColumns(c:Pick<PoolConnection,'query'>){
   if(missing&&!missing.size)return missing;
-  const [rows]=await c.query<RowDataPacket[]>("SELECT COLUMN_NAME AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='tracker_procurement_items'");
+  const [rows]=await c.query<RowDataPacket[]>("SELECT name AS c FROM pragma_table_info('tracker_procurement_items')");
   const present=new Set(rows.map(r=>r.c as string));
   return missing=new Set([...NEWER].filter(c=>!present.has(c)));
 }
@@ -32,7 +32,7 @@ async function writable(c:Pick<PoolConnection,'query'>,i:ProcItemInput){
   if(lost.length)throw new ProcValidationError(`The database needs an update before ${lost.map(([k])=>k==='priority'?'priority':k==='rfqStatus'?'RFQ status':k==='rfqTargetDate'?'RFQ target date':'comparison target date').join(', ')} can be saved. Run "npm run db:setup" once.`);
   return {cols,values:cols.map(([k])=>i[k])};
 }
-const num=(v:unknown)=>v===null||v===undefined?null:Number(v);   // mysql2 returns DECIMAL as a string
+const num=(v:unknown)=>v===null||v===undefined?null:Number(v);   // decimals may arrive as text
 
 function toItem(row:RowDataPacket,lots:RowDataPacket[]):ProcItem{
   const fields=Object.fromEntries(COLUMNS.map(([k,c])=>[k,DECIMALS.has(c)?num(row[c]):row[c]??null]));
@@ -58,7 +58,7 @@ async function loadItem(c:PoolConnection,id:string){
   return toItem(rows[0],lots);
 }
 
-const ensureProject=(c:Pick<PoolConnection,'query'|'execute'>,projectId:string):Promise<ProcProject>=>ensureTrackerProject(c,projectId,()=>new ProcValidationError('Project not found.',404));
+const ensureProject=(c:Pick<PoolConnection,'query'|'execute'>,projectId:string,create=true):Promise<ProcProject>=>ensureTrackerProject(c,projectId,()=>new ProcValidationError('Project not found.',404),{create});
 
 /** Latest TDS status + proposed makes per Document No. Empty when the TDS tracker is not set up. */
 async function readTdsLinks(projectId:string):Promise<Record<string,TdsLink>>{
@@ -75,7 +75,7 @@ async function readTdsLinks(projectId:string):Promise<Record<string,TdsLink>>{
 export async function readProcurement(projectId:string|null):Promise<ProcPayload>{
   if(!idValid(projectId))throw new ProcValidationError('Open the procurement tracker from a project.');
   const pool=trackerPool();
-  const project=await ensureProject(pool,projectId);
+  const project=await ensureProject(pool,projectId,false);
   const [rows]=await pool.query<RowDataPacket[]>('SELECT * FROM tracker_procurement_items WHERE project_id=? ORDER BY position',[project.id]);
   const [lots]=await pool.query<RowDataPacket[]>('SELECT l.* FROM tracker_procurement_lots l JOIN tracker_procurement_items i ON i.id=l.item_id WHERE i.project_id=? ORDER BY l.item_id,l.lot',[project.id]);
   const byItem=new Map<string,RowDataPacket[]>();
@@ -88,7 +88,6 @@ export async function createProcurement(projectId:unknown,raw:unknown):Promise<P
   const input=validateItemInput(raw);
   return transaction(async c=>{
     await ensureProject(c,projectId);
-    await c.query('SELECT id FROM tracker_projects WHERE id=? FOR UPDATE',[projectId]);
     const [max]=await c.query<RowDataPacket[]>('SELECT COALESCE(MAX(position)+1,0) AS next FROM tracker_procurement_items WHERE project_id=?',[projectId]);
     const id=randomUUID();
     const w=await writable(c,input);
@@ -128,7 +127,7 @@ export async function updateManyProcurement(changes:unknown):Promise<ProcItem[]>
 export async function deleteProcurement(id:unknown,version:unknown){
   if(!idValid(id)||!versionValid(version))throw new ProcValidationError('Invalid procurement item.');
   await transaction(async c=>{
-    const [rows]=await c.query<RowDataPacket[]>('SELECT project_id,document_no FROM tracker_procurement_items WHERE id=? AND version=? FOR UPDATE',[id,version]);
+    const [rows]=await c.query<RowDataPacket[]>('SELECT project_id,document_no FROM tracker_procurement_items WHERE id=? AND version=?',[id,version]);
     if(!rows.length)throw new ProcValidationError('This item was changed or deleted by someone else. Reload and try again.',409);
     await c.execute('DELETE FROM tracker_procurement_items WHERE id=?',[id]);
     await deleteMaterial(c,'tds',rows[0].project_id,rows[0].document_no);

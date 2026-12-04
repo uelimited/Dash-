@@ -13,3 +13,11 @@ backend/*.db
 
 backend/auth/microsoft-cache.enc
 backend/auth/*.tmp
+
+# SQLite: backend/data/dash.sqlite IS committed (it is the shared data). Its temporary files are not.
+backend/data/*.sqlite-journal
+backend/data/*.sqlite-wal
+backend/data/*.sqlite-shm
+backend/data/*.import
+backend/data/*.import-journal
+backend/data/*.bak

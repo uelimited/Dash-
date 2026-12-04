@@ -1,6 +1,6 @@
 import {getAdmin,getViewer} from '../../../../backend/auth/auth.mjs';
 import {authSettings} from '../../../../backend/auth/config.mjs';
-import {workspaceOperation,databaseError} from '../../../../backend/mysql/workspace';
+import {workspaceOperation,databaseError} from '../../../../backend/database/workspace';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';

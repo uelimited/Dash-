@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import type {PoolConnection, RowDataPacket} from 'mysql2/promise';
+import type {PoolConnection, RowDataPacket} from '../database/database.mjs';
 
 /**
  * TDS and Procurement track the same list of materials. A material added, changed or deleted in one
@@ -25,7 +25,7 @@ const shared=(qty:string)=>[['service','service'],['documentNo','document_no'],[
 const known=new Map<string,Set<string>>();
 async function columnsOf(c:PoolConnection,table:string){
   const cached=known.get(table);if(cached)return cached;
-  const [rows]=await c.query<RowDataPacket[]>('SELECT COLUMN_NAME AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?',[table]);
+  const [rows]=await c.query<RowDataPacket[]>('SELECT name AS c FROM pragma_table_info(?)',[table]);
   const set=new Set(rows.map(r=>r.c as string));
   if(set.has('priority'))known.set(table,set);   // cache only once the table is up to date
   return set;
@@ -37,7 +37,7 @@ async function columnsOf(c:PoolConnection,table:string){
  */
 export async function syncMaterial(c:PoolConnection,to:MaterialTracker,projectId:string,material:Material,previousDocumentNo?:string|null){
   const {table,qty,extra}=TABLES[to],present=await columnsOf(c,table),cols=shared(qty).filter(([,col])=>present.has(col));
-  const [rows]=await c.query<RowDataPacket[]>(`SELECT * FROM ${table} WHERE project_id=? AND document_no IN (?,?) FOR UPDATE`,
+  const [rows]=await c.query<RowDataPacket[]>(`SELECT * FROM ${table} WHERE project_id=? AND document_no IN (?,?)`,
     [projectId,previousDocumentNo??material.documentNo,material.documentNo]);
   const row=rows.find(r=>r.document_no===(previousDocumentNo??material.documentNo))??rows.find(r=>r.document_no===material.documentNo);
   if(row){

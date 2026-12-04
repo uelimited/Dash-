@@ -1,5 +1,9 @@
 # Private Dash deployment — prepared, not yet deployed
 
+> December 2026: Dash now stores its data in SQLite (`backend/data/dash.sqlite`, committed to Git) instead of MySQL.
+> The plan below was written for MySQL. A host would need a persistent disk for the SQLite file; serverless hosts
+> such as Vercel cannot save to it.
+
 Use the root Dockerfile on a Node.js hosting service such as Railway. Create a private-network MySQL service and a Dash application service. The app listens on the hosting service PORT. Do not expose MySQL publicly.
 
 Set runtime variables on Dash, not in source:

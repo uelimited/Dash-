@@ -1,17 +1,14 @@
 import {changeMonthly,validateMonthly} from './monthly';
-import mysql, {type Pool, type PoolConnection, type RowDataPacket} from 'mysql2/promise';
+import {transaction,type Connection,type RowDataPacket} from './database.mjs';
 import {isDeepStrictEqual} from 'node:util';
 import {randomUUID} from 'node:crypto';
-import {readConfig} from './config.mjs';
 import {blankProject,initialWorkspace,type Workspace,type Project,type Row} from '../../frontend/lib/project';
 import {ensurePortfolio} from './portfolio-seed';
 import {applyRegisterUpdates} from '../../frontend/lib/register-updates';
 import {applyRowEdit,RowEditError} from '../../frontend/lib/row-edits';
 
 export const registers=['items','design','fronts','milestones','expenses','bills','recurring','history','stock','monthly'] as const;
-export type SavedWorkspace={workspace:Workspace;version:number;initialized:boolean;storage:'mysql'};
-const globalPool=globalThis as typeof globalThis & {dashMysqlPool?:Pool};
-function pool(){return globalPool.dashMysqlPool??=mysql.createPool({...readConfig(),connectionLimit:5,waitForConnections:true,queueLimit:30});}
+export type SavedWorkspace={workspace:Workspace;version:number;initialized:boolean;storage:'sqlite'};
 const object=(value:unknown):value is Record<string,any>=>!!value&&typeof value==='object'&&!Array.isArray(value);
 const idValid=(value:unknown)=>typeof value==='string'&&value.length>0&&value.length<=191;
 
@@ -112,9 +109,9 @@ export function mutateWorkspace(saved:SavedWorkspace,method:string,input:any):Wo
 }
 
 const decode=(data:any)=>typeof data==='string'?JSON.parse(data):data;
-async function read(connection:PoolConnection):Promise<SavedWorkspace>{
-  const [state]=await connection.query<RowDataPacket[]>('SELECT version, initialized FROM dash_workspace WHERE id=1 FOR UPDATE');
-  if(!state.length)throw new Error('MYSQL_NOT_CONFIGURED');
+async function read(connection:Connection):Promise<SavedWorkspace>{
+  const [state]=await connection.query<RowDataPacket[]>('SELECT version, initialized FROM dash_workspace WHERE id=1');
+  if(!state.length)throw new Error('DATABASE_NOT_READY');
   const [projects]=await connection.query<RowDataPacket[]>('SELECT id,details FROM dash_projects ORDER BY position');
   const [records]=await connection.query<RowDataPacket[]>('SELECT project_id,register_name,record_data FROM dash_records ORDER BY project_id,register_name,position');
   const result=projects.map(row=>({...decode(row.details),...Object.fromEntries(registers.map(key=>[key,[]]))})) as Project[];
@@ -124,10 +121,10 @@ async function read(connection:PoolConnection):Promise<SavedWorkspace>{
     if(!p||!registers.includes(kind))throw new Error('INVALID_DATABASE_RECORD');
     p[kind].push(decode(row.record_data));
   }
-  return {workspace:{projects:result},version:Number(state[0].version),initialized:!!state[0].initialized,storage:'mysql'};
+  return {workspace:{projects:result},version:Number(state[0].version),initialized:!!state[0].initialized,storage:'sqlite'};
 }
 
-async function persist(connection:PoolConnection,before:Workspace,after:Workspace){
+async function persist(connection:Connection,before:Workspace,after:Workspace){
   // Update only changed projects. All writes and the version increment share one transaction.
   const nextIds=new Set(after.projects.map(p=>p.id));
   for(const p of before.projects)if(!nextIds.has(p.id))await connection.execute('DELETE FROM dash_projects WHERE id=?',[p.id]);
@@ -136,7 +133,7 @@ async function persist(connection:PoolConnection,before:Workspace,after:Workspac
     if(isDeepStrictEqual(previous,p)&&before.projects[position]?.id===p.id)continue;
     const details={...p} as Record<string,any>;
     for(const key of registers)delete details[key];
-    await connection.execute('INSERT INTO dash_projects (id,position,name,code,details) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE position=VALUES(position),name=VALUES(name),code=VALUES(code),details=VALUES(details)',[p.id,position,p.name,p.code,JSON.stringify(details)]);
+    await connection.execute('INSERT INTO dash_projects (id,position,name,code,details) VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET position=excluded.position,name=excluded.name,code=excluded.code,details=excluded.details',[p.id,position,p.name,p.code,JSON.stringify(details)]);
     for(const kind of registers){
       if(isDeepStrictEqual(previous?.[kind],p[kind]))continue;
       await connection.execute('DELETE FROM dash_records WHERE project_id=? AND register_name=?',[p.id,kind]);
@@ -152,14 +149,14 @@ async function persist(connection:PoolConnection,before:Workspace,after:Workspac
 }
 
 export async function workspaceOperation(method:string,input?:unknown):Promise<SavedWorkspace>{
-  const connection=await pool().getConnection();
-  try{
-    await connection.beginTransaction();
+  // Reads take no write lock and leave the database file untouched, so browsing keeps `git status` clean.
+  if(method==='GET')return transaction(read,{readOnly:true});
+  // Everything below is one transaction: a failure saves nothing.
+  return transaction(async connection=>{
     const saved=await read(connection);
-    if(method==='GET'){await connection.commit();return saved;}
     let next:Workspace;
     if(method==='POST'&&object(input)&&input.action==='initialize'){
-      if(saved.initialized)throw new RowEditError('MySQL already contains project records. Reload to use them; no data was overwritten.',409);
+      if(saved.initialized)throw new RowEditError('The database already contains project records. Reload to use them; no data was overwritten.',409);
       if(input.source==='browser'){validateWorkspace(input.workspace);next=applyRegisterUpdates(input.workspace);}
       else if(input.source==='included')next=applyRegisterUpdates(ensurePortfolio(initialWorkspace()));
       else throw new RowEditError('Choose which records to import.');
@@ -170,18 +167,18 @@ export async function workspaceOperation(method:string,input?:unknown):Promise<S
     validateWorkspace(next);
     await persist(connection,saved.workspace,next);
     const version=saved.version+1;
-    await connection.execute('UPDATE dash_workspace SET version=?,initialized=TRUE WHERE id=1',[version]);
-    await connection.commit();
-    return {workspace:next,version,initialized:true,storage:'mysql'};
-  }catch(error){await connection.rollback();throw error;}finally{connection.release();}
+    await connection.execute('UPDATE dash_workspace SET version=?,initialized=1 WHERE id=1',[version]);
+    return {workspace:next,version,initialized:true,storage:'sqlite'} as SavedWorkspace;
+  });
 }
 
 export function databaseError(error:unknown){
   if(error instanceof RowEditError)return {status:error.status,error:error.message};
   if(error instanceof SyntaxError)return {status:400,error:'The request contains invalid JSON.'};
   const code=(error as any)?.code;
-  if((error as Error)?.message==='MYSQL_NOT_CONFIGURED')return {status:503,error:'MySQL setup is required. Run backend/setup-mysql.ps1 in the Dash folder.'};
-  if(code==='ER_ACCESS_DENIED_ERROR')return {status:503,error:'MySQL could not sign in with the app account. Check the database configuration.'};
-  if(code==='ECONNREFUSED'||code==='ETIMEDOUT')return {status:503,error:'MySQL is unavailable. Start the MySQL80 service and retry. Your changes have not been saved.'};
+  if(code==='NODE_SQLITE_MISSING')return {status:503,error:(error as Error).message};
+  if(code==='ER_LOCK_WAIT_TIMEOUT')return {status:503,error:'The database is busy (another program is using backend/data/dash.sqlite). Retry in a moment. Your changes have not been saved.'};
+  if(code==='DATABASE_FILE_UNAVAILABLE')return {status:503,error:'The database file backend/data/dash.sqlite could not be opened. Your changes have not been saved.'};
+  console.error(error);
   return {status:503,error:'The database request failed. Your changes have not been saved. Please retry.'};
 }

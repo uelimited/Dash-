@@ -1,9 +1,8 @@
 // One-off: "Third Fix" is no longer used. Moves every TDS and procurement item on "Third Fix" to "Last Fix".
 // Safe to run again (does nothing once no row has "Third Fix"). Run: node backend/trackers/fix-third-to-last.mjs
-import mysql from 'mysql2/promise';
-import {readConfig} from '../mysql/config.mjs';
+import {openConnection} from '../database/database.mjs';
 
-const db=await mysql.createConnection(readConfig());
+const db=openConnection();
 try{
   await db.beginTransaction();
   for(const table of ['tracker_tds_items','tracker_procurement_items']){

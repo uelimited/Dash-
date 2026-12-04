@@ -5,9 +5,9 @@
     "dev": "npm --prefix frontend run dev",
     "build": "npm --prefix frontend run build",
     "start": "npm --prefix frontend run start",
-    "db:setup": "powershell -NoProfile -File backend/setup-mysql.ps1",
-    "db:check": "npm --prefix backend run check",
-    "db:schema": "node backend/mysql/export-schema.mjs",
+    "db:setup": "node backend/database/setup.mjs",
+    "db:check": "node backend/database/setup.mjs --check",
+    "db:import-mysql": "node backend/database/import-mysql.mjs",
     "tracker:tds:import": "node backend/trackers/tds/import-excel.mjs",
     "tracker:procurement:import": "node backend/trackers/procurement/import-excel.mjs",
     "tracker:drawing:import": "node backend/trackers/drawing/import-excel.mjs",
@@ -17,5 +17,8 @@
   "dependencies": {
     "mysql2": "^3.24.6",
     "nodemailer": "^10.5.0"
+  },
+  "engines": {
+    "node": ">=22.13"
   }
 }

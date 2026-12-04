@@ -115,7 +115,7 @@ export default function Portfolio({workspace}:{workspace:Workspace;version:numbe
   const costSeries=[{label:"Project cost",color:"#9fb3cc"},{label:"Purchase budget",color:colors.purple},{label:"Billed to date",color:colors.teal}];
   return <div className="app portfolio-app">
     <aside className="sidebar"><div className="brand"><span className="brand-mark">u</span><span>Project Control</span></div><div className="project-name"><span>Unique Engineers</span><small>Project portfolio</small></div><nav><a className="selected" href="/" aria-current="page"><LayoutGrid size={18}/>Overview</a></nav><div className="portfolio-nav-label">Projects</div><nav className="portfolio-project-nav">{projects.map((p,i)=><a key={p.id} href={projectHref(p.id)}><i style={{background:look(i).color}}/><span>{p.name}</span><ArrowUpRight size={13}/></a>)}</nav><div className="sidebar-bottom"><div className="sidebar-foot">Unique Engineers<small>Private workspace</small></div></div></aside>
-    <div className="workspace portfolio-workspace"><header className="topbar"><span>All projects</span><span>MySQL · {projects.length} projects</span><AuthControls/></header><main>
+    <div className="workspace portfolio-workspace"><header className="topbar"><span>All projects</span><span>{projects.length} projects</span><AuthControls/></header><main>
       <div className="page-heading"><div><p className="eyebrow">Unique Engineers</p><h1>Portfolio</h1><p className="portfolio-subtitle">Cost, approvals and orders across every project.{loading?" Loading tracker figures…":""}</p></div>{canEdit&&<button className="btn primary" onClick={()=>setAdding(true)}>Add project</button>}</div>
       {canEdit&&adding&&<ProjectDialog onClose={()=>setAdding(false)}/>}
 

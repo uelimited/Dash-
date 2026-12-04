@@ -2,9 +2,10 @@
 
 Each tracker (TDS, Procurement, Drawing, WMS) gets its own module here: its validation and save/load logic.
 
-**Tables:** every table (Dash workspace and all trackers) is defined in one file, `backend/mysql/schema.sql`.
-After pulling, run `npm run db:setup` once to create any new tables (it asks for the MySQL root password;
-existing data is kept). A change to an existing table goes in a `migrate.mjs` next to that tracker (see `tds/migrate.mjs`).
+**Tables:** every table (Dash workspace and all trackers) is defined in one file, `backend/database/schema.sql` (SQLite).
+The data is in `backend/data/dash.sqlite`, committed to Git. The app creates any missing table when it opens the
+database; existing data is kept. A new column on an existing table needs an `ALTER TABLE` step in `ensureSchema`
+(`backend/database/database.mjs`), guarded by a `pragma_table_info` check.
 
 - `common.ts` – transaction, project row and error helpers shared by every tracker.
 - `xlsx.mjs` – minimal Excel reader used by the `import-excel.mjs` scripts.

@@ -1,0 +1,2 @@
+# The shared SQLite database: never convert line endings or try to diff/merge it as text.
+backend/data/*.sqlite binary

@@ -3,8 +3,7 @@
 // quantity, unit, tender makes, installation priority, lead time). Nothing is deleted.
 // Usage: npm run tracker:materials:sync -- --project "<project code>" [--dry-run]
 import {randomUUID} from 'node:crypto';
-import mysql from 'mysql2/promise';
-import {readConfig} from '../mysql/config.mjs';
+import {openConnection} from '../database/database.mjs';
 
 const args=process.argv.slice(2),at=args.indexOf('--project'),project=at>=0?args[at+1]:null,dryRun=args.includes('--dry-run');
 if(!project){console.error('Add --project "<project code>" (the code shown on the Dash home page).');process.exit(1);}
@@ -13,13 +12,13 @@ const TDS={table:'tracker_tds_items',qty:'quantity',extra:{proposed_makes:'[]',r
 const PROC={table:'tracker_procurement_items',qty:'boq_qty',extra:{remarks:''}};
 const SHARED=['service','document_no','description','unit','tender_makes','installation_priority','lead_time_days'];
 
-const db=await mysql.createConnection(readConfig());
+const db=openConnection();
 try{
   await db.beginTransaction();
   const [dash]=await db.query('SELECT id,name,code FROM tracker_projects WHERE id=? OR LOWER(code)=LOWER(?)',[project,project]);
   if(dash.length!==1)throw new Error(`No single tracker project matches "${project}".`);
   const {id:projectId,name,code}=dash[0];
-  const read=async t=>(await db.query(`SELECT * FROM ${t.table} WHERE project_id=? ORDER BY position FOR UPDATE`,[projectId]))[0];
+  const read=async t=>(await db.query(`SELECT * FROM ${t.table} WHERE project_id=? ORDER BY position`,[projectId]))[0];
   const tds=await read(TDS),proc=await read(PROC);
 
   // Combined order: procurement's order, with TDS-only materials placed after the material that precedes them in TDS.

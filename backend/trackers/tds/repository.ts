@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import type {PoolConnection, RowDataPacket, ResultSetHeader} from 'mysql2/promise';
+import type {PoolConnection, RowDataPacket, ResultSetHeader} from '../../database/database.mjs';
 import {trackerPool} from '../db';
 import {syncMaterial,deleteMaterial,type Material} from '../material-sync';
 import {idValid,transaction,ensureProject as ensureTrackerProject,databaseError} from '../common';
@@ -39,12 +39,12 @@ async function loadItem(c:PoolConnection,id:string){
   return toItem(rows[0],revs);
 }
 
-const ensureProject=(c:Pick<PoolConnection,'query'|'execute'>,projectId:string):Promise<TdsProject>=>ensureTrackerProject(c,projectId,()=>new TdsValidationError('Project not found.',404));
+const ensureProject=(c:Pick<PoolConnection,'query'|'execute'>,projectId:string,create=true):Promise<TdsProject>=>ensureTrackerProject(c,projectId,()=>new TdsValidationError('Project not found.',404),{create});
 
 export async function readTds(projectId:string|null):Promise<TdsPayload>{
   if(!idValid(projectId))throw new TdsValidationError('Open the TDS tracker from a project.');
   const pool=trackerPool();
-  const project=await ensureProject(pool,projectId);
+  const project=await ensureProject(pool,projectId,false);
   const [rows]=await pool.query<RowDataPacket[]>('SELECT * FROM tracker_tds_items WHERE project_id=? ORDER BY position',[project.id]);
   const [revs]=await pool.query<RowDataPacket[]>('SELECT r.* FROM tracker_tds_revisions r JOIN tracker_tds_items i ON i.id=r.item_id WHERE i.project_id=? ORDER BY r.item_id,r.revision',[project.id]);
   const byItem=new Map<string,RowDataPacket[]>();
@@ -65,7 +65,6 @@ export async function createTds(projectId:unknown,raw:unknown):Promise<TdsItem>{
   const input=validateItemInput(raw);
   return transaction(async c=>{
     await ensureProject(c,projectId);
-    await c.query('SELECT id FROM tracker_projects WHERE id=? FOR UPDATE',[projectId]);
     const [max]=await c.query<RowDataPacket[]>('SELECT COALESCE(MAX(position)+1,0) AS next FROM tracker_tds_items WHERE project_id=?',[projectId]);
     const id=randomUUID();
     await c.execute('INSERT INTO tracker_tds_items (id,project_id,position,s_no,service,document_no,description,quantity,unit,tender_makes,proposed_makes,installation_priority,priority,lead_time_days,remarks) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',[id,projectId,Number(max[0].next),...itemColumns(input)]);
@@ -103,7 +102,7 @@ export async function updateManyTds(changes:unknown):Promise<TdsItem[]>{
 export async function deleteTds(id:unknown,version:unknown){
   if(!idValid(id)||typeof version!=='number'||!Number.isInteger(version))throw new TdsValidationError('Invalid TDS item.');
   await transaction(async c=>{
-    const [rows]=await c.query<RowDataPacket[]>('SELECT project_id,document_no FROM tracker_tds_items WHERE id=? AND version=? FOR UPDATE',[id,version]);
+    const [rows]=await c.query<RowDataPacket[]>('SELECT project_id,document_no FROM tracker_tds_items WHERE id=? AND version=?',[id,version]);
     if(!rows.length)throw new TdsValidationError('This item was changed or deleted by someone else. Reload and try again.',409);
     await c.execute('DELETE FROM tracker_tds_items WHERE id=?',[id]);
     await deleteMaterial(c,'procurement',rows[0].project_id,rows[0].document_no);
