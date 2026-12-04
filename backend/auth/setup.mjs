@@ -10,7 +10,7 @@ import {authOptions} from './auth.mjs';
 const password=(await new Promise(resolve=>{let data='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>data+=chunk);process.stdin.on('end',()=>resolve(data));})).replace(/\r?\n$/,'');
 await mkdir(authDirectory(),{recursive:true});
 const envFile=path.join(authDirectory(),'.env');
-try{await readFile(envFile);}catch{await writeFile(envFile,`ADMIN_EMAIL=nanurao051@gmail.com\nAUTH_SECRET=${randomBytes(48).toString('hex')}\nAUTH_ORIGIN=http://localhost:3001\nEMAILJS_SERVICE_ID=\nEMAILJS_TEMPLATE_ID=\nEMAILJS_PUBLIC_KEY=\nEMAILJS_PRIVATE_KEY=\n`,{flag:'wx',mode:0o600});}
+try{await readFile(envFile);}catch{await writeFile(envFile,`ADMIN_EMAIL=nanurao051@gmail.com\nAUTH_SECRET=${randomBytes(48).toString('hex')}\nAUTH_ORIGIN=http://localhost:3000\nEMAILJS_SERVICE_ID=\nEMAILJS_TEMPLATE_ID=\nEMAILJS_PUBLIC_KEY=\nEMAILJS_PRIVATE_KEY=\n`,{flag:'wx',mode:0o600});}
 const pool=mysql.createPool({...readConfig(),user:'root',password,connectionLimit:2});
 try{
   const settings=authSettings();

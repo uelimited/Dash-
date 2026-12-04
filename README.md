@@ -24,8 +24,10 @@ Build with `npm run build`; run the built app with `npm start`.
 For a fresh installation, run `npm install --prefix frontend` and
 `npm install --prefix backend`, then `npm run dev`. The data arrives with the
 repository in `backend/data/dash.sqlite`; `npm run db:setup` lists what it holds.
-For local editing, `backend/auth/.env` needs `AUTH_ORIGIN=http://localhost:3000` and
-`AUTH_DISABLED=true`. Do not commit `.env` files.
+Viewing needs no settings file. To edit locally, put `AUTH_DISABLED=true` in
+`backend/auth/.env`. If an older copy of that file says `AUTH_ORIGIN=http://localhost:3001`,
+change it to `http://localhost:3000`, or the app refuses every request and shows no data.
+Do not commit `.env` files.
 
 ## Sharing data through Git
 

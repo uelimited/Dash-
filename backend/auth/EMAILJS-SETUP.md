@@ -9,7 +9,7 @@ Visitors can view projects. Only nanurao051@gmail.com can add, edit or delete th
 
 3. Allow server/non-browser API requests in the EmailJS account security settings, if your account requires it. If private-key authorization is enabled, provide that key in local setup. No keys or OTPs belong in frontend code.
 4. Run `powershell -NoProfile -File backend/setup-emailjs.ps1` from the Dash folder. Enter the Service ID, Template ID and Public Key. Enter the Private Key only in the masked local prompt, if used.
-5. Open http://localhost:3001/login and request a code for nanurao051@gmail.com. The actual receiving mailbox must be accessible to you. EmailJS account quotas and service authorization must be valid.
+5. Open http://localhost:3000/login and request a code for nanurao051@gmail.com. The actual receiving mailbox must be accessible to you. EmailJS account quotas and service authorization must be valid.
 
 Settings stay in ignored `backend/auth/.env`. This is separate from the MySQL account credentials. AUTH_ORIGIN must match the app address; localhost and 127.0.0.1 on the configured port are supported. For a future shared deployment use HTTPS and set the trusted origin explicitly.
 
