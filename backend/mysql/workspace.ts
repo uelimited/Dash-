@@ -23,6 +23,7 @@ export function validateWorkspace(value:unknown):asserts value is Workspace {
     projectIds.add(project.id);
     if(typeof project.name!=='string'||!project.name.trim()||project.name.length>250||typeof project.code!=='string'||!project.code.trim()||project.code.length>100)throw new RowEditError('Enter a valid project name and code.');
     if(!Array.isArray(project.trades)||project.trades.some((t:unknown)=>typeof t!=='string'))throw new RowEditError('Invalid project trades.');
+    if(project.status!==undefined&&!['Active','On hold','Discontinued'].includes(project.status))throw new RowEditError('Invalid project status.');
     if(project.stock===undefined)project.stock=[];
     if(project.monthly===undefined)project.monthly=[];
     for(const key of registers){
@@ -75,7 +76,11 @@ export function mutateWorkspace(saved:SavedWorkspace,method:string,input:any):Wo
     const name=String(input.name||'').trim(),code=String(input.code||'').trim();
     if(!name||!code||name.length>250||code.length>100)throw new RowEditError('Enter a project name and code.');
     if(workspace.projects.some(p=>p.code.toLowerCase()===code.toLowerCase()))throw new RowEditError('This project code already exists.');
-    const project={...blankProject(name,'Other'),code,location:String(input.location||'').trim(),start:'',end:'',budget:null,retention:null,paymentDays:null,advance:null,notes:'',history:[{id:randomUUID(),name:'Project created',date:new Date().toISOString()}]};
+    const contract=Number(input.contract??0),gst=Number(input.gst??0),margin=Number(input.margin??15);
+    if(!Number.isFinite(contract)||contract<0)throw new RowEditError('Enter a valid contract value.');
+    if(!Number.isFinite(gst)||gst<0||gst>100)throw new RowEditError('GST must be between 0 and 100 percent.');
+    if(!Number.isFinite(margin)||margin<0||margin>100)throw new RowEditError('Margin must be between 0 and 100 percent.');
+    const project={...blankProject(name,'Other'),code,contract,gst,margin,location:String(input.location||'').trim(),start:'',end:'',budget:null,retention:null,paymentDays:null,advance:null,notes:'',history:[{id:randomUUID(),name:'Project created',date:new Date().toISOString()}]};
     return {projects:[...workspace.projects,project]};
   }
   if(method==='DELETE'){

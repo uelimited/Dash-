@@ -3,10 +3,16 @@
 // Used by the frontend page and by backend/trackers/tds (validation + DB mapping).
 
 export const TDS_SERVICES = ["FPS", "PHE", "ELE", "FAVA", "HVAC"] as const;
-// "Not Submitted" is not stored: it means the latest revision has no status.
+// "Pending" (not submitted yet) is not stored: it means the latest revision has no status.
 export const TDS_STATUSES = ["Under Review", "Approved", "Approved with Comments", "Rejected"] as const;
-export const NOT_SUBMITTED = "Not Submitted";
-export const INSTALLATION_PRIORITIES = ["First Fix", "Second Fix", "Third Fix", "Last Fix"] as const;
+export const NOT_SUBMITTED = "Pending";
+/** Installation priorities offered in menus and filters. */
+export const INSTALLATION_PRIORITIES = ["First Fix", "Second Fix", "Last Fix"] as const;
+/** Still accepted, so rows imported with "Third Fix" keep saving until someone picks a new value. Not offered any more. */
+export const FIX_VALUES = ["First Fix", "Second Fix", "Third Fix", "Last Fix"] as const;
+/** Menu choices for one row: the three priorities, plus its current value if it is an older one. */
+export const fixChoices = (current: string | null | undefined): string[] =>
+  current && !(INSTALLATION_PRIORITIES as readonly string[]).includes(current) ? [...INSTALLATION_PRIORITIES, current] : [...INSTALLATION_PRIORITIES];
 export const PRIORITIES = ["A", "B", "C"] as const;
 export const MAX_REVISIONS = 20;
 export const MAX_PROPOSED_MAKES = 2;
@@ -44,7 +50,11 @@ export type TdsItem = {
 };
 
 export type TdsProject = { id: string; code: string; name: string };
-export type TdsPayload = { projects: TdsProject[]; project: TdsProject | null; items: TdsItem[] };
+export type TdsPayload = {
+  projects: TdsProject[]; project: TdsProject | null; items: TdsItem[];
+  /** Final make chosen in the Procurement tracker, per Document No. */
+  procurementMakes?: Record<string, string>;
+};
 
 // Editable item fields (everything except id/project/position/version).
 export type TdsItemInput = Omit<TdsItem, "id" | "projectId" | "position" | "version">;
@@ -61,7 +71,7 @@ export const TDS_FIELDS: TdsField[] = [
   { key: "unit", label: "Unit", kind: "text", max: 30 },
   { key: "tenderMakes", label: "Tender Makes", kind: "longtext", max: 4000 },
   { key: "proposedMakes", label: "Proposed Makes", kind: "makes" },
-  { key: "installationPriority", label: "Installation Priority", kind: "select", options: INSTALLATION_PRIORITIES },
+  { key: "installationPriority", label: "Installation Priority", kind: "select", options: FIX_VALUES },
   { key: "priority", label: "Priority", kind: "select", options: PRIORITIES },
   { key: "leadTimeDays", label: "Total Lead Time (Days)", kind: "number" },
   { key: "remarks", label: "Remarks", kind: "longtext", max: 4000 },
@@ -73,7 +83,7 @@ export const newRevision = (revision: number): TdsRevision => ({ revision, targe
 export function latestRevision(item: Pick<TdsItem, "revisions">): TdsRevision | null {
   return item.revisions.reduce<TdsRevision | null>((a, r) => !a || r.revision > a.revision ? r : a, null);
 }
-/** "Latest Status" = status of the latest revision; null means Not Submitted. */
+/** "Latest Status" = status of the latest revision; null means Pending (not submitted yet). */
 export const latestStatus = (item: Pick<TdsItem, "revisions">): TdsStatus | null => latestRevision(item)?.status ?? null;
 
 /** Splits the Tender Makes text into choosable make names, grouped by the "Label:" prefix of each line. */
@@ -109,7 +119,7 @@ export function countItems(items: Pick<TdsItem, "revisions" | "installationPrior
   return {
     total: items.length, submitted: statuses.filter(Boolean).length, notSubmitted: statuses.filter(s => !s).length,
     byStatus: Object.fromEntries(TDS_STATUSES.map(s => [s, statuses.filter(x => x === s).length])) as Record<TdsStatus, number>,
-    byFix: tally(INSTALLATION_PRIORITIES, i => i.installationPriority),
+    byFix: tally(FIX_VALUES, i => i.installationPriority),
     byPriority: tally(PRIORITIES, i => i.priority),
   };
 }

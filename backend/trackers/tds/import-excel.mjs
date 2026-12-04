@@ -11,6 +11,8 @@ const SERVICES=['FPS','PHE','ELE','FAVA','HVAC'];
 const STATUSES=['Under Review','Approved','Approved with Comments','Rejected'];
 const warnings=[];
 const FIXES=['First Fix','Second Fix','Third Fix','Last Fix'];
+// "Third Fix" is no longer used: Excel rows that still say it come in as "Last Fix".
+const lastFix=v=>v==='Third Fix'?'Last Fix':v;
 
 const args=process.argv.slice(2);
 const flag=name=>{const i=args.indexOf(name);if(i<0)return null;const v=args[i+1];args.splice(i,2);return v;};
@@ -53,7 +55,7 @@ function parseItems(rows){
     const latest=status(c.L,n);
     if(latest&&!revisions.some(r=>r.status))revisions[0].status=latest;
     items.push({sNo:int(c.B),service,documentNo,description:text(c.E),quantity:quantity(c.F),unit:text(c.G),tenderMakes:text(c.H),proposedMakes:makes(c.I),
-      installationPriority:oneOf(c.J,FIXES),priority:oneOf(c.K,['A','B','C']),leadTimeDays:int(c.X),remarks:text(c.Y),revisions});
+      installationPriority:lastFix(oneOf(c.J,FIXES)),priority:oneOf(c.K,['A','B','C']),leadTimeDays:int(c.X),remarks:text(c.Y),revisions});
   }
   const dup=items.map(i=>i.documentNo).find((d,i,a)=>a.indexOf(d)!==i);
   if(dup)throw new Error(`Document No. "${dup}" appears more than once.`);

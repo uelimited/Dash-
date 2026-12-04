@@ -13,17 +13,12 @@ try {
   connection=await mysql.createConnection({host:'127.0.0.1',port:3306,user:'root',password,connectTimeout:5000});
   await connection.query('CREATE DATABASE IF NOT EXISTS dash CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
   await connection.changeUser({database:'dash'});
+  // Every table (Dash workspace and all trackers) is in schema.sql. CREATE IF NOT EXISTS only – existing data is kept.
   const schema=await readFile(new URL('schema.sql',import.meta.url),'utf8');
-  for(const statement of schema.split(';').map(s=>s.trim()).filter(Boolean))await connection.query(statement);
-  // Tracker tables (shared first, then one schema.sql per tracker folder). CREATE IF NOT EXISTS only – existing data is kept.
+  for(const statement of schema.replace(/^\s*--.*$/gm,'').split(';').map(s=>s.trim()).filter(Boolean))await connection.query(statement);
+  // Optional per-tracker migrate.mjs upgrades tracker tables created by an older schema.sql.
   const trackers=new URL('../trackers/',import.meta.url);
   const trackerDirs=(await readdir(trackers,{withFileTypes:true})).filter(d=>d.isDirectory()).map(d=>d.name);
-  const trackerSchemas=[new URL('schema.sql',trackers),...trackerDirs.map(name=>new URL(`${name}/schema.sql`,trackers))];
-  for(const file of trackerSchemas){
-    const sql=await readFile(file,'utf8').catch(error=>{if(error.code==='ENOENT')return '';throw error;});
-    for(const statement of sql.replace(/^\s*--.*$/gm,'').split(';').map(s=>s.trim()).filter(Boolean))await connection.query(statement);
-  }
-  // Optional per-tracker migrate.mjs upgrades tables created by an older schema.sql.
   for(const name of trackerDirs){
     const migration=new URL(`${name}/migrate.mjs`,trackers);
     if(existsSync(fileURLToPath(migration)))await (await import(migration.href)).default(connection);

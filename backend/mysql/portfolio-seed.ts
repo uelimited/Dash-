@@ -1,6 +1,6 @@
 import catalog from "../../frontend/data/projects.json";
 import profiles from "../../frontend/data/project-details.json";
-import {blankProject,makeDemo,Workspace} from "../../frontend/lib/project";
+import {blankProject,Workspace} from "../../frontend/lib/project";
 // Add missing projects by stable ID. Never rename, clear or move existing records.
 // Running this on reads and writes also protects existing saved accounts and old tabs.
 export function ensurePortfolio(workspace:Workspace):Workspace {
@@ -9,7 +9,6 @@ export function ensurePortfolio(workspace:Workspace):Workspace {
     if(projects.some(p=>p.id===entry.id))continue;
     projects.push({...blankProject(entry.name,"Other"),...entry,start:"",end:"",asOf:"2026-11-03",retention:0,paymentDays:0,notes:""});
   }
-  if(!projects.some(p=>p.id==="demo-tower"))projects.push(makeDemo());
   return {...workspace,projects:projects.map(project=>{
     const profile=profiles.find(entry=>entry.projectId===project.id);
     if(!profile||project.appliedUpdates?.includes(profile.id))return project;

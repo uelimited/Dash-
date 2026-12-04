@@ -11,6 +11,8 @@ import {openWorkbook,readSheet,text,oneOf,int,num,date,quantity} from '../xlsx.m
 
 const SERVICES=['FPS','PHE','ELE','FAVA','HVAC'];
 const FIXES=['First Fix','Second Fix','Third Fix','Last Fix'];
+// "Third Fix" is no longer used: Excel rows that still say it come in as "Last Fix".
+const lastFix=v=>v==='Third Fix'?'Last Fix':v;
 const COMPARISON=['Under Preparation','Sent for Approval','Approved'];
 const warnings=[];
 
@@ -46,7 +48,7 @@ function parseItems(rows){
     const lots=LOT_COLUMNS.map(([rq,rb,dq,dd,dc],i)=>({lot:i+1,requiredQty:num(c[rq]),requiredBy:date(c[rb]),deliveredQty:num(c[dq]),deliveryDate:date(c[dd]),dcNo:text(c[dc])}))
       .filter(l=>l.requiredQty!==null||l.requiredBy||l.deliveredQty!==null||l.deliveryDate||l.dcNo);
     items.push({
-      sNo:int(c.B),service,documentNo,description:text(c.E),installationPriority:pick(c.F,FIXES,'priority',n),boqQty:quantity(c.G),unit:text(c.H),
+      sNo:int(c.B),service,documentNo,description:text(c.E),installationPriority:lastFix(pick(c.F,FIXES,'priority',n)),boqQty:quantity(c.G),unit:text(c.H),
       tenderMakes:text(c.I),finalMake:text(c.J),vendor:text(c.K),leadTimeDays:int(c.M),
       rfqDate:date(c.N),quotesReceived:int(c.O),comparisonDate:date(c.P),comparisonStatus:pick(c.Q,COMPARISON,'comparison status',n),
       poTargetDate:date(c.R),orderType:pick(c.S,['PO','LOI'],'PO / LOI',n),poNo:text(c.T),poDate:date(c.U),orderQty:num(c.V),orderValue:num(c.W),

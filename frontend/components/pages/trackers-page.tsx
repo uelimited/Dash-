@@ -1,9 +1,11 @@
 "use client";
 import {useEffect,useState,type ReactNode} from "react";
-import {Files,ClipboardList,PenTool,Package,ShoppingCart,ArrowRight} from "lucide-react";
+import {Files,PenTool,ClipboardCheck,ShoppingCart,ArrowRight} from "lucide-react";
 import type {PageProps,View} from "./types";
 import {countItems,type TdsPayload} from "@/trackers/tds/schema";
 import {countItems as countProcurement,type ProcPayload} from "@/trackers/procurement/schema";
+import {countDrawings} from "@/trackers/drawing/schema";
+import {countWms} from "@/trackers/wms/schema";
 import {today} from "@/trackers/shared/sheet-ui";
 import "@/trackers/trackers.css";
 
@@ -37,6 +39,8 @@ function TrackerCard({kind,title,text,Icon,stats,onOpen}:{kind:string;title:stri
 export default function TrackersPage({p,go}:PageProps){
   const tds=useTrackerStats("/api/trackers/tds",p.id,(d:TdsPayload)=>countItems(d.items));
   const proc=useTrackerStats("/api/trackers/procurement",p.id,(d:ProcPayload)=>countProcurement(d.items,today()));
+  const drawing=useTrackerStats("/api/trackers/drawing",p.id,(d:{items:any[]})=>countDrawings(d.items,today()));
+  const wms=useTrackerStats("/api/trackers/wms",p.id,(d:{items:any[]})=>countWms(d.items,today()));
   const open=(view:View)=>()=>go(view);
 
   return <div className="trk-hub">
@@ -46,13 +50,11 @@ export default function TrackersPage({p,go}:PageProps){
     <TrackerCard kind="procurement" title="Procurement" Icon={ShoppingCart} onOpen={open("trackersProcurement")}
       text="RFQ, comparison, PO / LOI, site indent, manufacturing clearance and lot-wise deliveries."
       stats={proc&&proc!=="error"?<><b>{proc.total}</b> items<i/><b>{proc.ordered}</b> PO / LOI placed<i/><b>{proc.byStage["Fully Delivered"]}</b> fully delivered</>:proc}/>
-    {[{key:"requirement",title:"Requirement",text:"Material requirement planning against site fronts.",Icon:ClipboardList},
-      {key:"drawing",title:"Drawing",text:"Shop drawings and BIM submissions with revisions.",Icon:PenTool},
-      {key:"wms",title:"WMS",text:"Warehouse / material stock movement tracking.",Icon:Package}].map(({key,title,text,Icon})=>
-      <div key={key} className={`trk-card ${key} soon`} aria-disabled="true">
-        <span className="trk-icon"><Icon size={20}/></span>
-        <span className="trk-body"><strong>{title}</strong><span>{text}</span></span>
-        <span className="trk-badge">Coming soon</span>
-      </div>)}
+    <TrackerCard kind="drawing" title="Drawing" Icon={PenTool} onOpen={open("trackersDrawing")}
+      text="Shop drawings: GFC received, LOD conversion, submissions R0–R3, issue to site and as-built."
+      stats={drawing&&drawing!=="error"?<><b>{drawing.total}</b> drawings<i/><b>{drawing.submitted}</b> submitted<i/><b>{drawing.approved}</b> approved</>:drawing}/>
+    <TrackerCard kind="wms" title="WMS" Icon={ClipboardCheck} onOpen={open("trackersWms")}
+      text="Work method statements: status, priority, target and submission dates, consultant review."
+      stats={wms&&wms!=="error"?<><b>{wms.total}</b> statements<i/><b>{wms.submitted}</b> submitted<i/><b>{wms.approved}</b> approved</>:wms}/>
   </div>;
 }

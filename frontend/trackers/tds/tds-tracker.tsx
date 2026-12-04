@@ -1,11 +1,14 @@
 "use client";
 import {useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from "react";
-import {ArrowLeft,Plus,Search,X,Trash2,RotateCcw,Pencil,ChevronDown,MessageSquarePlus,Check,Save} from "lucide-react";
+import {Plus,Search,X,Trash2,Pencil,ChevronDown,ChevronRight,SlidersHorizontal,MessageSquarePlus,Check} from "lucide-react";
+import {tdsColors} from "@/lib/chart-palette";
+import {pct} from "@/lib/project";
+import {TRACKER_STATUS} from "@/lib/tracker-overview-rows";
 import {useAuth} from "@/components/auth-provider";
-import {TDS_FIELDS,TDS_SERVICES,TDS_STATUSES,NOT_SUBMITTED,INSTALLATION_PRIORITIES,PRIORITIES,MAX_REVISIONS,MAX_PROPOSED_MAKES,
+import {TDS_FIELDS,TDS_SERVICES,TDS_STATUSES,NOT_SUBMITTED,INSTALLATION_PRIORITIES,PRIORITIES,MAX_REVISIONS,MAX_PROPOSED_MAKES,fixChoices,
   latestRevision,latestStatus,countItems,revisionLabel,newRevision,emptyItem,tenderMakeOptions,
   type TdsItem,type TdsItemInput,type TdsPayload,type TdsRevision,type TdsStatus} from "./schema";
-import {today,fmtDate,same,request,MoreContext,Clamp,DatePick,Stat,Drop,Pick,Popover,Confirm} from "../shared/sheet-ui";
+import {today,fmtDate,same,request,MoreContext,Clamp,DatePick,Stat,Drop,Pick,Popover,Confirm,SheetToolbar,SheetActions,useUndo,useFullScreen,draftStep,savedStep} from "../shared/sheet-ui";
 import "../shared/sheet.css";
 
 const API="/api/trackers/tds";
@@ -14,11 +17,30 @@ const toInput=(i:TdsItem):TdsItemInput=>{const {id:_i,projectId:_p,position:_o,v
 
 type Filters={search:string;service:string;status:string;fix:string;priority:string;overdue:boolean};
 const noFilters:Filters={search:"",service:"",status:"",fix:"",priority:"",overdue:false};
-type PopKind="fix"|"priority"|"status"|"comment"|"makes"|"remarks";
-type Pop={kind:PopKind;itemId:string;anchor:DOMRect};
+// revInfo: one revision's status and dates (click R0 / R1 … in a date cell); revComment: one revision's comment.
+type PopKind="fix"|"priority"|"status"|"comment"|"makes"|"remarks"|"revInfo"|"revComment";
+type Pop={kind:PopKind;itemId:string;anchor:DOMRect;rev?:number};
 type Mutate=(change:(v:TdsItemInput)=>TdsItemInput)=>void;
 
 const send=(method:string,body:unknown)=>request(API,method,body);
+
+// Approval chart: the tracker's statuses, in the colours of the project TDS charts.
+const ALL_APPROVALS="All approvals";
+const CHART_STATUSES=[
+  {key:"Approved",label:"Approved",color:tdsColors["Approved"]},
+  {key:"Approved with Comments",label:"Approved with comments",color:tdsColors["Approved with comments"]},
+  {key:"Under Review",label:"Under review",color:tdsColors["Under review"]},
+  {key:"Rejected",label:"Rejected",color:tdsColors["Rejected"]},
+  {key:NOT_SUBMITTED,label:"Pending",color:tdsColors["Not recorded"]},
+];
+/** Filters sent by a click on the project Overview (?trade=FPS&status=Approved&workStage=First fix). */
+function filtersFromLink():Filters{
+  if(typeof window==="undefined")return noFilters;
+  const q=new URLSearchParams(window.location.search),trade=q.get("trade")??"",status=TRACKER_STATUS[q.get("status")??""]??"";
+  return {...noFilters,service:(TDS_SERVICES as readonly string[]).includes(trade)?trade:"",status,fix:q.get("workStage")==="First fix"?"First Fix":""};
+}
+const statusKey=(v:TdsItemInput)=>latestStatus(v)??NOT_SUBMITTED;
+const isApproved=(v:TdsItemInput)=>{const s=latestStatus(v);return s==="Approved"||s==="Approved with Comments";};
 
 /** Returns the revisions with the latest one guaranteed to exist (R0 for a brand-new item). */
 const withLatest=(v:TdsItemInput)=>v.revisions.length?v.revisions:[newRevision(0)];
@@ -30,7 +52,7 @@ export default function TdsTracker({projectId,onBack}:{projectId:string;onBack?:
   const {canEdit}=useAuth();
   const [data,setData]=useState<TdsPayload|null>(null);
   const [error,setError]=useState("");
-  const [filters,setFilters]=useState<Filters>(noFilters);
+  const [filters,setFilters]=useState<Filters>(filtersFromLink);
   const [drafts,setDrafts]=useState<Record<string,TdsItemInput>>({});
   const [saving,setSaving]=useState(false);
   const [pop,setPop]=useState<Pop|null>(null);
@@ -39,6 +61,9 @@ export default function TdsTracker({projectId,onBack}:{projectId:string;onBack?:
   const [message,setMessage]=useState("");
   const [more,setMore]=useState<{anchor:DOMRect;title:string;body:ReactNode}|null>(null);
   const sheet=useRef<HTMLDivElement>(null);
+  const undo=useUndo();
+  const fullScreen=useFullScreen();
+  const itemsRef=useRef<TdsItem[]>([]);
 
   const load=useCallback(async()=>{
     setError("");
@@ -64,139 +89,159 @@ export default function TdsTracker({projectId,onBack}:{projectId:string;onBack?:
   },[data]);
 
   const items=data?.items??[];
-  const rows=useMemo(()=>items.map(item=>({item,v:drafts[item.id]??toInput(item)})),[items,drafts]);
+  itemsRef.current=items;
+  // S. No. is the row's place in the sheet, so it always runs 1, 2, 3 … and closes up after a delete.
+  const rows=useMemo(()=>items.map((item,i)=>({item,v:drafts[item.id]??toInput(item),n:i+1})),[items,drafts]);
   const asOf=today();
   const isOverdue=(v:TdsItemInput)=>{const r=latestRevision(v);return !!r?.targetDate&&r.targetDate<asOf&&!r.submissionDate&&!r.status;};
   const counts=useMemo(()=>countItems(rows.map(r=>r.v)),[rows]);
   const overdueCount=rows.filter(r=>isOverdue(r.v)).length;
-  const shown=rows.filter(({v})=>{
-    const s=latestStatus(v),q=filters.search.trim().toLowerCase();
-    return (!filters.service||v.service===filters.service)
-      &&(!filters.status||(filters.status===NOT_SUBMITTED?!s:s===filters.status))
+  // skip: filters left out, so the charts can show every status (and, for the service bars, every service) in scope.
+  const matches=(v:TdsItemInput,skip:{service?:boolean;status?:boolean}={})=>{
+    const q=filters.search.trim().toLowerCase();
+    return (skip.service||!filters.service||v.service===filters.service)
+      &&(skip.status||!filters.status||(filters.status===ALL_APPROVALS?isApproved(v):statusKey(v)===filters.status))
       &&(!filters.fix||v.installationPriority===filters.fix)
       &&(!filters.priority||v.priority===filters.priority)
       &&(!filters.overdue||isOverdue(v))
       &&(!q||[v.documentNo,v.description,v.tenderMakes,...v.proposedMakes,v.remarks,...v.revisions.map(r=>r.comment)].join(" ").toLowerCase().includes(q));
-  });
+  };
+  const shown=rows.filter(({v})=>matches(v));
+  const scope=rows.map(r=>r.v).filter(v=>matches(v,{status:true}));
+  const acrossServices=rows.map(r=>r.v).filter(v=>matches(v,{service:true,status:true}));
+  const scopeCount=(key:string)=>scope.filter(v=>statusKey(v)===key).length;
+  const scopeApproved=scope.filter(isApproved).length;
   const filtered=!same(filters,noFilters);
   const toggle=(key:"status"|"fix"|"priority",value:string)=>setFilters(f=>({...f,[key]:f[key]===value?"":value}));
 
   function mutate(item:TdsItem):Mutate{
-    return change=>setDrafts(d=>{
+    return change=>{undo.push(draftStep(setDrafts,item.id,drafts[item.id]));setDrafts(d=>{
       const original=toInput(item),next=change(structuredClone(d[item.id]??original)),copy={...d};
       if(same(next,original))delete copy[item.id];else copy[item.id]=next;
       return copy;
-    });
+    });};
   }
-  function openPop(kind:PopKind,item:TdsItem,el:HTMLElement){
-    setPop(p=>p&&p.kind===kind&&p.itemId===item.id?null:{kind,itemId:item.id,anchor:el.getBoundingClientRect()});
+  function openPop(kind:PopKind,item:TdsItem,el:HTMLElement,rev?:number){
+    setPop(p=>p&&p.kind===kind&&p.itemId===item.id&&p.rev===rev?null:{kind,itemId:item.id,anchor:el.getBoundingClientRect(),rev});
   }
   function upsert(list:TdsItem[]){
     setData(d=>d&&({...d,items:list.reduce((acc,item)=>acc.some(x=>x.id===item.id)?acc.map(x=>x.id===item.id?item:x):[...acc,item],d.items)}));
+  }
+  const removeRow=(id:string)=>setData(d=>d&&({...d,items:d.items.filter(x=>x.id!==id)}));
+  const saveCtx={send,current:()=>itemsRef.current,upsert};
+  async function runUndo(){
+    setError("");
+    try{const label=await undo.undo();if(label)setMessage(`Undone: ${label}`);}catch(e:any){setError(e.message);}
   }
   async function saveAll(){
     if(!dirty)return;
     setSaving(true);setError("");
     try{
       const changes=Object.entries(drafts).map(([id,item])=>({id,version:items.find(i=>i.id===id)!.version,item}));
+      const before=changes.map(c=>({id:c.id,item:toInput(items.find(i=>i.id===c.id)!)}));
       const result=await send("PUT",{changes});
       upsert(result.items);setDrafts({});setMessage(`${result.items.length} ${result.items.length===1?"row":"rows"} saved`);
+      undo.push(savedStep(saveCtx,"last save",before));
     }catch(e:any){setError(e.message);}finally{setSaving(false);}
   }
+  const actions=data&&<SheetActions addLabel="Add submittal"
+      onAdd={canEdit&&data?.project?()=>setEditing({item:null,input:emptyItem()}):undefined}
+      dirty={dirty} saving={saving} onSave={()=>void saveAll()} onDiscard={()=>{setDrafts({});setPop(null);undo.clear();}}
+      undo={canEdit?undo:undefined} onUndo={()=>void runUndo()} {...fullScreen}/>;
   const showMore=useCallback((anchor:DOMRect,title:string,body:ReactNode)=>setMore({anchor,title,body}),[]);
 
   if(error&&!data)return <div className="tdt-page"><div className="tdt-alert">{error}<button onClick={()=>void load()}>Retry</button></div></div>;
-  if(!data)return <div className="tdt-page"><p className="tdt-muted">Loading TDS tracker…</p></div>;
+  if(!data)return <div className="tdt-page"><p className="tdt-muted">Loading TDS…</p></div>;
 
   const popRow=pop&&rows.find(r=>r.item.id===pop.itemId);
   const dirtyField=(item:TdsItem,v:TdsItemInput,pick:(x:TdsItemInput)=>unknown)=>drafts[item.id]&&!same(pick(v),pick(toInput(item)))?" tdt-dirty":"";
   const trigger=(kind:PopKind,item:TdsItem,label:string)=>({"data-pop-trigger":"",onClick:(e:React.MouseEvent<HTMLElement>)=>openPop(kind,item,e.currentTarget),"aria-label":label,"aria-expanded":pop?.kind===kind&&pop.itemId===item.id});
 
   return <MoreContext.Provider value={showMore}><div className="tdt-page">
-    <div className="tdt-head">
-      <div>
-        {onBack&&<button className="tdt-back" onClick={onBack}><ArrowLeft size={14}/>All trackers</button>}
-        <p className="tdt-muted">Material Approval Submittal (MAS) · {items.length} items</p>
-      </div>
-      {canEdit&&data.project&&<button className="tdt-primary" onClick={()=>setEditing({item:null,input:emptyItem()})}><Plus size={15}/>Add submittal</button>}
-    </div>
+    <SheetToolbar onBack={onBack}/>
 
     {error&&<div className="tdt-alert" role="alert">{error}<button onClick={()=>setError("")} aria-label="Dismiss"><X size={14}/></button></div>}
     {message&&<div className="tdt-toast" role="status">{message}</div>}
 
     {!items.length?<section className="tdt-card tdt-empty">
+      <div className="tdt-filters tdt-empty-actions">{actions}</div>
       <h2>No TDS items yet</h2>
       <p>Use <b>Add submittal</b>, or import the MAS Excel tracker from the Dash folder:</p>
       <code>npm run tracker:tds:import -- "C:\path\to\TDS_Tracker_MAS_Format.xlsx" --project "{data.project?.code}"</code>
-    </section>:<>
-      <section className="tdt-stats" aria-label="Summary">
-        <Stat label="Total items" value={counts.total} tone="total" onClick={()=>setFilters(noFilters)}/>
-        <Stat label="Submitted" value={counts.submitted} tone="sub"/>
-        <Stat label="Approved" value={counts.byStatus["Approved"]} tone="ok" active={filters.status==="Approved"} onClick={()=>toggle("status","Approved")}/>
-        <Stat label="Approved with comments" value={counts.byStatus["Approved with Comments"]} tone="okc" active={filters.status==="Approved with Comments"} onClick={()=>toggle("status","Approved with Comments")}/>
-        <Stat label="Under review" value={counts.byStatus["Under Review"]} tone="review" active={filters.status==="Under Review"} onClick={()=>toggle("status","Under Review")}/>
-        <Stat label="Rejected" value={counts.byStatus["Rejected"]} tone="bad" active={filters.status==="Rejected"} onClick={()=>toggle("status","Rejected")}/>
-        <Stat label="Not submitted" value={counts.notSubmitted} tone="not" active={filters.status===NOT_SUBMITTED} onClick={()=>toggle("status",NOT_SUBMITTED)}/>
-        <span className="tdt-stat-gap"/>
-        {INSTALLATION_PRIORITIES.map((f,i)=><Stat key={f} label={f} value={counts.byFix[f]} tone={`f${i+1}`} active={filters.fix===f} onClick={()=>toggle("fix",f)}/>)}
-        <span className="tdt-stat-gap"/>
-        {PRIORITIES.map(p=><Stat key={p} label={`Priority ${p}`} value={counts.byPriority[p]} tone={`p${p}`} active={filters.priority===p} onClick={()=>toggle("priority",p)}/>)}
-      </section>
-
-      <section className="tdt-card">
-        <div className="tdt-filters">
-          <label className="tdt-search"><Search size={14}/><input value={filters.search} onChange={e=>setFilters(f=>({...f,search:e.target.value}))} placeholder="Search document no., description, makes, comments"/></label>
-          <Pick label="Service" value={filters.service} options={TDS_SERVICES} onChange={v=>setFilters(f=>({...f,service:v}))}/>
-          <Pick label="Latest status" value={filters.status} options={[NOT_SUBMITTED,...TDS_STATUSES]} onChange={v=>setFilters(f=>({...f,status:v}))}/>
-          <Pick label="Installation" value={filters.fix} options={INSTALLATION_PRIORITIES} onChange={v=>setFilters(f=>({...f,fix:v}))}/>
-          <Pick label="Priority" value={filters.priority} options={PRIORITIES} onChange={v=>setFilters(f=>({...f,priority:v}))}/>
+    </section>:<div className="register-dashboard">
+      <div className="register-scope">
+        <label className="register-search"><Search size={16}/><input aria-label="Search TDS tracker" value={filters.search} placeholder="Search document no., description, makes, comments" onChange={e=>setFilters(f=>({...f,search:e.target.value}))}/>{filters.search&&<button aria-label="Clear search" onClick={()=>setFilters(f=>({...f,search:""}))}><X size={13}/></button>}</label>
+        <div className="register-scope-options">
+          <label><span>Service</span><select aria-label="Service filter" value={filters.service} onChange={e=>setFilters(f=>({...f,service:e.target.value}))}><option value="">All services</option>{TDS_SERVICES.map(s=><option key={s}>{s}</option>)}</select></label>
+          <label className="work-stage-select"><span>Installation priority</span><select aria-label="Installation priority filter" value={filters.fix} onChange={e=>setFilters(f=>({...f,fix:e.target.value}))}><option value="">All fixes</option>{INSTALLATION_PRIORITIES.map(s=><option key={s}>{s}</option>)}</select></label>
+          <label><span>Priority</span><select aria-label="Priority filter" value={filters.priority} onChange={e=>setFilters(f=>({...f,priority:e.target.value}))}><option value="">All priorities</option>{PRIORITIES.map(p=><option key={p} value={p}>Priority {p}</option>)}</select></label>
           {overdueCount>0&&<button className={`tdt-chip warn ${filters.overdue?"on":""}`} onClick={()=>setFilters(f=>({...f,overdue:!f.overdue}))}>{overdueCount} past target date</button>}
-          {filtered&&<button className="tdt-link" onClick={()=>setFilters(noFilters)}><RotateCcw size={13}/>Clear</button>}
-          <span className="tdt-muted tdt-count">{shown.length} of {items.length}</span>
+          {filtered&&<button className="clear-filters" onClick={()=>setFilters(noFilters)}>Clear all filters</button>}
         </div>
+      </div>
+
+      <div className="register-charts">
+        <section className="chart-card register-approval"><div className="chart-heading"><div><h2>Approval status</h2><p>{scope.length} submittals · {filters.service||"all services"}</p></div><button className={`chart-filter-reset ${!filters.status?"active":""}`} onClick={()=>setFilters(f=>({...f,status:""}))}>All statuses</button></div>
+          <div className="approval-layout"><button className="approval-ring ring-filter" aria-label={`Filter all approvals: ${scopeApproved} of ${scope.length}`} aria-pressed={filters.status===ALL_APPROVALS} onClick={()=>toggle("status",ALL_APPROVALS)}><svg viewBox="0 0 180 180" aria-hidden="true"><circle cx="90" cy="90" r="70" fill="none" stroke="#f0f3f7" strokeWidth="17"/>{(()=>{let offset=0;return CHART_STATUSES.map(s=>{const count=scopeCount(s.key),length=scope.length?count/scope.length*100:0,start=offset;offset+=length;return length>0?<circle key={s.key} cx="90" cy="90" r="70" fill="none" stroke={s.color} strokeWidth="17" pathLength="100" strokeDasharray={`${Math.max(0,length-(length===100?0:.8))} 100`} strokeDashoffset={-start} transform="rotate(-90 90 90)"><title>{`${s.label}: ${count} of ${scope.length}`}</title></circle>:null;});})()}</svg><span className="ring-label"><strong>{scope.length?`${pct(scopeApproved,scope.length)}%`:"—"}</strong><span>approved</span></span></button>
+            <div className="approval-legend">{CHART_STATUSES.map(s=>{const count=scopeCount(s.key);return <button key={s.key} className={filters.status===s.key?"chart-filter-active":""} aria-pressed={filters.status===s.key} aria-label={`Filter TDS ${s.label}: ${count}`} onClick={()=>toggle("status",s.key)}><i className="chart-dot" style={{background:s.color}}/><span>{s.label}</span><b>{count}</b><ChevronRight size={12}/></button>;})}</div></div>
+          <div className="register-chart-foot"><span><b>{scopeApproved}</b> approved, including comments</span><span>Select a status to filter rows</span></div>
+        </section>
+        <section className="chart-card register-trades"><div className="chart-heading"><div><h2>Submissions by service</h2><p>Across all services · select a status segment</p></div><span className="trade-total-label">Approved / total</span></div>
+          <div className="submission-trades">{TDS_SERVICES.map(svc=>{const list=acrossServices.filter(v=>v.service===svc);return <div key={svc} className={`submission-trade ${filters.service===svc?"selected":filters.service?"dimmed":""}`}><button className="submission-trade-name" aria-pressed={filters.service===svc} onClick={()=>setFilters(f=>({...f,service:f.service===svc?"":svc}))}>{svc}</button><div className="submission-stack">{CHART_STATUSES.map(s=>{const count=list.filter(v=>statusKey(v)===s.key).length;return count?<button key={s.key} title={`${svc} · ${s.label}: ${count}`} style={{width:`${count/list.length*100}%`,background:s.color}} aria-label={`${svc}, ${s.label}: ${count} submittals`} onClick={()=>setFilters(f=>({...f,service:svc,status:s.key}))}/>:null;})}</div><span>{list.filter(isApproved).length}<em>/{list.length}</em></span></div>;})}</div>
+          <div className="register-chart-foot"><span>Service bars follow installation priority and search</span><button onClick={()=>setFilters(f=>({...f,service:"",status:""}))}>All services<ChevronRight size={12}/></button></div>
+        </section>
+      </div>
+
+      <section className={`surface complete-tracker tdt-register${fullScreen.full?" tdt-full":""}`}>
+        <div className="tracker-title"><div><h2>All submittals</h2><p aria-live="polite">{shown.length} of {items.length} submittals{filtered?" · filtered":""}</p></div>
+          <label className="table-search"><Search size={13}/><input aria-label="Search submittals" value={filters.search} placeholder="Search submittals" onChange={e=>setFilters(f=>({...f,search:e.target.value}))}/>{filters.search&&<button aria-label="Clear search" onClick={()=>setFilters(f=>({...f,search:""}))}><X size={12}/></button>}</label>
+          <div className="tracker-actions">{actions}</div></div>
         <div className="tdt-sheet-wrap" ref={sheet}>
           <table className="tdt-sheet">
             <thead><tr>
               <th className="tdt-c-sno tdt-sticky">S. No.</th><th className="tdt-c-svc tdt-sticky">Service</th><th className="tdt-c-desc tdt-sticky">Description</th>
               <th className="tdt-c-doc">Document No.</th><th>Quantity</th><th>Unit</th><th className="tdt-c-makes">Tender Makes</th><th className="tdt-c-makes">Proposed Makes</th>
-              <th>Installation Priority</th><th>Priority</th><th className="tdt-c-status">Latest Status</th><th className="tdt-c-dates">Target Date</th><th className="tdt-c-dates">Latest Submission Date</th>
+              <th>Installation Priority</th><th>Priority</th><th className="tdt-c-status">Latest Status</th><th className="tdt-c-dates">Latest Submission Date</th><th className="tdt-c-dates">Target Date</th>
               <th className="tdt-c-comment">Comment</th><th>Total Lead Time (Days)</th><th className="tdt-c-comment">Remarks</th>
             </tr></thead>
             <tbody>
-              {shown.map(({item,v})=>{
+              {shown.map(({item,v,n})=>{
                 const s=latestStatus(v),late=isOverdue(v),comments=withLatest(v).filter(r=>r.comment);
                 return <tr key={item.id} className={`${late?"tdt-late":""}${drafts[item.id]?" tdt-row-dirty":""}`}>
-                  <td className="tdt-c-sno tdt-sticky"><div className="tdt-sno"><span>{v.sNo??""}</span>{canEdit&&<span className="tdt-row-actions">
-                    <button onClick={()=>setEditing({item,input:v})} aria-label={`Edit ${v.documentNo}`} title="Edit"><Pencil size={12}/></button>
-                    <button className="del" onClick={()=>setDeleting(item)} aria-label={`Delete ${v.documentNo}`} title="Delete"><Trash2 size={12}/></button></span>}</div></td>
+                  <td className="tdt-c-sno tdt-sticky"><div className="tdt-sno"><span>{n}</span>{canEdit&&<span className="tdt-row-actions">
+                    <button onClick={()=>setEditing({item,input:v})} aria-label={`Edit ${v.documentNo}`} title="Edit"><Pencil size={12}/></button></span>}</div></td>
                   <td className="tdt-c-svc tdt-sticky"><span className="tdt-svc">{v.service}</span></td>
-                  <td className="tdt-c-desc tdt-sticky"><Clamp title={v.documentNo}>{v.description}</Clamp></td>
+                  <td className="tdt-c-desc tdt-sticky"><Clamp title={v.documentNo} lines={2}>{v.description}</Clamp></td>
                   <td className="tdt-c-doc tdt-mono">{v.documentNo}</td>
                   <td className="tdt-c-qty tdt-num"><Clamp title="Quantity" lines={2}>{v.quantity}</Clamp></td><td>{v.unit}</td>
-                  <td className="tdt-c-makes tdt-pre"><Clamp title="Tender makes">{v.tenderMakes}</Clamp></td>
+                  <td className="tdt-c-makes tdt-pre"><Clamp title="Tender makes" lines={2}>{v.tenderMakes}</Clamp></td>
                   <td className={`tdt-c-makes tdt-edit${dirtyField(item,v,x=>x.proposedMakes)}`}>
                     {canEdit?<button className="tdt-cellbtn" {...trigger("makes",item,`Choose proposed makes for ${v.documentNo}`)}><Makes list={v.proposedMakes}/></button>:<Makes list={v.proposedMakes}/>}
+                    <ProcMake make={data?.procurementMakes?.[v.documentNo]}/>
                   </td>
-                  <td className={`tdt-edit${dirtyField(item,v,x=>x.installationPriority)}`}><Drop canEdit={canEdit} props={trigger("fix",item,`Set installation priority for ${v.documentNo}`)}>{v.installationPriority??<span className="tdt-zero">—</span>}</Drop></td>
-                  <td className={`tdt-edit${dirtyField(item,v,x=>x.priority)}`}><Drop canEdit={canEdit} props={trigger("priority",item,`Set priority for ${v.documentNo}`)}>{v.priority?<span className={`tdt-prio p${v.priority}`}>{v.priority}</span>:<span className="tdt-zero">—</span>}</Drop></td>
+                  <td>{v.installationPriority??<span className="tdt-zero">—</span>}</td>
+                  <td>{v.priority?<span className={`tdt-prio p${v.priority}`}>{v.priority}</span>:<span className="tdt-zero">—</span>}</td>
                   <td className={`tdt-edit${dirtyField(item,v,x=>latestStatus(x))}`}><Drop canEdit={canEdit} props={trigger("status",item,`Set latest status for ${v.documentNo}`)}><Status value={s}/></Drop></td>
-                  {(["targetDate","submissionDate"] as const).map(key=>{
-                    const list=withLatest(v).filter(r=>r[key]),last=list.at(-1)?.revision;
+                  {/* Each date cell shows the latest revision's date first; older ones (R0, R1 …) are under "View more". */}
+                  {(["submissionDate","targetDate"] as const).map(key=>{
+                    const list=withLatest(v).filter(r=>r[key]).reverse(),last=list[0]?.revision;
                     return <td key={key} className={`tdt-c-dates tdt-edit${dirtyField(item,v,x=>x.revisions.map(r=>r[key]))}`}>
                       <div className="tdt-iconcell">
-                        <RevList list={list.map(r=>({n:r.revision,text:fmtDate(r[key]),old:r.revision!==last,late:key==="targetDate"&&late&&r.revision===last}))}/>
-                        {canEdit&&<DatePick label={`${key==="targetDate"?"Set target date":"Set submission date"} for ${v.documentNo}`} onPick={date=>mutate(item)(x=>applyDate(x,toInput(item),key,date))}/>}
+                        <Clamp title={key==="targetDate"?"Target dates":"Submission dates"} lines={1} fade={false}><RevList list={list.map(r=>({n:r.revision,text:fmtDate(r[key]),old:r.revision!==last,late:key==="targetDate"&&late&&r.revision===last}))}
+                          onPick={(n,el)=>openPop("revInfo",item,el,n)} label={n=>`${revisionLabel(n)} status and dates for ${v.documentNo}`}/></Clamp>
+                        {canEdit&&<DatePick max={key==="targetDate"?undefined:asOf} label={`${key==="targetDate"?"Set target date":"Set submission date"} for ${v.documentNo}`} onPick={date=>mutate(item)(x=>applyDate(x,toInput(item),key,date))}/>}
                       </div></td>;
                   })}
                   <td className={`tdt-c-comment tdt-edit${dirtyField(item,v,x=>x.revisions.map(r=>r.comment))}`}>
                     <div className="tdt-iconcell">
-                      <Clamp title="Comments"><RevList list={comments.map(r=>({n:r.revision,text:r.comment}))}/></Clamp>
+                      <Clamp title="Comments" lines={2}><RevList list={[...comments].reverse().map(r=>({n:r.revision,text:r.comment}))}
+                        onPick={(n,el)=>openPop("revComment",item,el,n)} label={n=>`${revisionLabel(n)} comment for ${v.documentNo}`}/></Clamp>
                       {canEdit&&<button className="tdt-cellicon" {...trigger("comment",item,`Comments for ${v.documentNo}`)}><MessageSquarePlus size={14}/></button>}
                     </div></td>
                   <td className="tdt-num">{v.leadTimeDays??""}</td>
                   <td className={`tdt-c-comment tdt-edit${dirtyField(item,v,x=>x.remarks)}`}>
                     <div className="tdt-iconcell">
-                      <Clamp title="Remarks">{v.remarks?<span className="tdt-pre">{v.remarks}</span>:<span className="tdt-zero">—</span>}</Clamp>
+                      <Clamp title="Remarks" lines={2}>{v.remarks?<span className="tdt-pre">{v.remarks}</span>:<span className="tdt-zero">—</span>}</Clamp>
                       {canEdit&&<button className="tdt-cellicon" {...trigger("remarks",item,`Edit remarks for ${v.documentNo}`)}><Pencil size={13}/></button>}
                     </div></td>
                 </tr>;
@@ -206,28 +251,25 @@ export default function TdsTracker({projectId,onBack}:{projectId:string;onBack?:
           {!shown.length&&<div className="tdt-none">No submittals match these filters.</div>}
         </div>
       </section>
-    </>}
-
-    {dirty>0&&<div className="tdt-savebar" role="region" aria-label="Unsaved changes">
-      <span><b>{dirty}</b> {dirty===1?"row has":"rows have"} unsaved changes</span>
-      <button className="tdt-secondary" disabled={saving} onClick={()=>{setDrafts({});setPop(null);}}><X size={14}/>Don&apos;t save</button>
-      <button className="tdt-primary" disabled={saving} onClick={()=>void saveAll()}><Save size={14}/>{saving?"Saving…":"Save"}</button>
     </div>}
 
-    {pop&&popRow&&<CellPopover pop={pop} item={popRow.item} value={popRow.v} mutate={mutate(popRow.item)} onClose={()=>setPop(null)}/>}
+    {pop&&popRow&&<CellPopover pop={pop} item={popRow.item} value={popRow.v} procMake={data?.procurementMakes?.[popRow.v.documentNo]} mutate={mutate(popRow.item)} canEdit={canEdit} onClose={()=>setPop(null)}/>}
 
     {deleting&&<Confirm title={`Delete ${deleting.documentNo}?`} text={`“${deleting.description}” and all its revisions will be removed. This cannot be undone.`}
       onCancel={()=>setDeleting(null)} onConfirm={async()=>{
         await send("DELETE",{id:deleting.id,version:deleting.version});
-        setData(d=>d&&({...d,items:d.items.filter(x=>x.id!==deleting.id)}));
+        removeRow(deleting.id);undo.clear();
         setDrafts(d=>{const c={...d};delete c[deleting.id];return c;});
         setDeleting(null);setMessage("Submittal deleted");
       }}/>}
 
     {more&&<Popover anchor={more.anchor} width={400} title={more.title} onClose={()=>setMore(null)}><div className="tdt-more-body">{more.body}</div></Popover>}
 
-    {editing&&data.project&&<Editor projectId={data.project.id} editing={editing} canEdit={canEdit} onClose={()=>setEditing(null)}
-      onSaved={(item,msg)=>{upsert([item]);setDrafts(d=>{const c={...d};delete c[item.id];return c;});setEditing(null);setMessage(msg);}}/>}
+    {editing&&data.project&&<Editor projectId={data.project.id} editing={editing} canEdit={canEdit} procMakes={data.procurementMakes} onClose={()=>setEditing(null)}
+      onDelete={editing.item?()=>{const item=editing.item!;setEditing(null);setDeleting(item);}:undefined}
+      onSaved={(item,msg)=>{
+        if(editing.item)undo.push(savedStep(saveCtx,`edit of ${item.documentNo}`,[{id:item.id,item:toInput(editing.item)}]));
+        upsert([item]);setDrafts(d=>{const c={...d};delete c[item.id];return c;});setEditing(null);setMessage(msg);}}/>}
   </div></MoreContext.Provider>;
 }
 
@@ -247,13 +289,19 @@ function applyDate(v:TdsItemInput,original:TdsItemInput,key:"targetDate"|"submis
 
 function Status({value}:{value:TdsStatus|null}){return <span className={`tdt-status ${statusClass(value)}`}>{value??NOT_SUBMITTED}</span>;}
 function Makes({list}:{list:string[]}){return list.length?<span className="tdt-makes">{list.map(m=><span key={m}>{m}</span>)}</span>:<span className="tdt-add">Select makes</span>;}
-function RevList({list}:{list:{n:number;text:string;late?:boolean;old?:boolean}[]}){
-  return list.length?<ul className="tdt-revlist">{list.map(r=><li key={r.n} className={`${r.late?"late":""}${r.old?" old":""}`}><b>{revisionLabel(r.n)}</b><span>{r.text}</span></li>)}</ul>:<span className="tdt-zero">—</span>;
+/** Final make chosen in the Procurement tracker (same Document No.). */
+function ProcMake({make}:{make?:string}){return make?<span className="tdt-linkmake" title="Final make selected in the Procurement tracker">Procurement: <b>{make}</b></span>:null;}
+/** R0, R1 … entries. With onPick, each entry is clickable (shows that revision's details). */
+function RevList({list,onPick,label}:{list:{n:number;text:string;late?:boolean;old?:boolean}[];onPick?:(n:number,el:HTMLElement)=>void;label?:(n:number)=>string}){
+  if(!list.length)return <span className="tdt-zero">—</span>;
+  return <ul className="tdt-revlist">{list.map(r=><li key={r.n} className={`${r.late?"late":""}${r.old?" old":""}`}>
+    {onPick?<button className="tdt-revbtn" data-pop-trigger aria-label={label?.(r.n)} onClick={e=>onPick(r.n,e.currentTarget)}><b>{revisionLabel(r.n)}</b><span>{r.text}</span></button>
+      :<><b>{revisionLabel(r.n)}</b><span>{r.text}</span></>}</li>)}</ul>;
 }
-function CellPopover({pop,item,value,mutate,onClose}:{pop:Pop;item:TdsItem;value:TdsItemInput;mutate:Mutate;onClose:()=>void}){
+function CellPopover({pop,item,value,procMake,mutate,canEdit,onClose}:{pop:Pop;item:TdsItem;value:TdsItemInput;procMake?:string;mutate:Mutate;canEdit:boolean;onClose:()=>void}){
   const latest=latestRevision(value)?.revision??0;
   const menu=(title:string,options:readonly (string|null)[],current:string|null,apply:(o:string|null)=>void,label=(o:string|null)=>o??"—")=>
-    <Popover anchor={pop.anchor} width={210} title={title} onClose={onClose}>
+    <Popover anchor={pop.anchor} width={190} label={title} compact onClose={onClose}>
       <div className="tdt-menu">{options.map(o=><button key={o??"none"} className={o===current?"on":""} onClick={()=>{apply(o);onClose();}}>{label(o)}{o===current&&<Check size={13}/>}</button>)}</div>
     </Popover>;
   switch(pop.kind){
@@ -266,8 +314,27 @@ function CellPopover({pop,item,value,mutate,onClose}:{pop:Pop;item:TdsItem;value
           <textarea rows={2} value={r.comment} placeholder={`Comment for ${revisionLabel(r.revision)}`} onChange={e=>mutate(v=>setRevision(v,r.revision,{comment:e.target.value}))}/></label>)}</div>
         <RevisionFooter value={value} mutate={mutate} onClose={onClose}/>
       </Popover>;
+    case "revInfo":{
+      const r=value.revisions.find(x=>x.revision===pop.rev);if(!r)return null;
+      return <Popover anchor={pop.anchor} width={260} title={`${revisionLabel(r.revision)} submission`} onClose={onClose}>
+        <dl className="tdt-revinfo">
+          <dt>Status</dt><dd><Status value={r.status}/></dd>
+          <dt>Target date</dt><dd>{fmtDate(r.targetDate)||"—"}</dd>
+          <dt>Submitted</dt><dd>{fmtDate(r.submissionDate)||"—"}</dd>
+          <dt>Reply date</dt><dd>{fmtDate(r.replyDate)||"—"}</dd>
+        </dl>
+      </Popover>;
+    }
+    case "revComment":{
+      const r=value.revisions.find(x=>x.revision===pop.rev);if(!r)return null;
+      return <Popover anchor={pop.anchor} width={320} title={`${revisionLabel(r.revision)} comment`} onClose={onClose}>
+        {canEdit?<textarea className="tdt-pop-text" rows={4} value={r.comment} onChange={e=>mutate(v=>setRevision(v,r.revision,{comment:e.target.value}))}/>
+          :<p className="tdt-more-body">{r.comment}</p>}
+        <div className="tdt-pop-foot"><span className="tdt-spacer"/><button className="tdt-secondary small" onClick={onClose}>Done</button></div>
+      </Popover>;
+    }
     case "makes":
-      return <MakesPopover anchor={pop.anchor} tender={value.tenderMakes} value={value.proposedMakes} onClose={onClose} onApply={list=>{mutate(v=>({...v,proposedMakes:list}));onClose();}}/>;
+      return <MakesPopover anchor={pop.anchor} tender={value.tenderMakes} procMake={procMake} value={value.proposedMakes} onClose={onClose} onApply={list=>{mutate(v=>({...v,proposedMakes:list}));onClose();}}/>;
     case "remarks":
       return <RemarksPopover anchor={pop.anchor} value={value.remarks} onClose={onClose} onApply={text=>{mutate(v=>({...v,remarks:text}));onClose();}} key={item.id}/>;
   }
@@ -290,8 +357,14 @@ function RemarksPopover({anchor,value,onApply,onClose}:{anchor:DOMRect;value:str
 }
 
 /** Choose 1–2 makes from the tender list, or type one under "Others". */
-function MakesPopover({anchor,tender,value,onApply,onClose}:{anchor:DOMRect;tender:string;value:string[];onApply:(list:string[])=>void;onClose:()=>void}){
-  const groups=useMemo(()=>tenderMakeOptions(tender),[tender]);
+function MakesPopover({anchor,tender,procMake,value,onApply,onClose}:{anchor:DOMRect;tender:string;procMake?:string;value:string[];onApply:(list:string[])=>void;onClose:()=>void}){
+  // The Procurement tracker's final make (if any) is offered first.
+  const groups=useMemo(()=>{
+    const list=tenderMakeOptions(tender);
+    if(!procMake)return list;
+    const rest=list.map(g=>({...g,makes:g.makes.filter(m=>m.toLowerCase()!==procMake.toLowerCase())})).filter(g=>g.makes.length);
+    return [{label:"Selected in Procurement",makes:[procMake]},...rest];
+  },[tender,procMake]);
   const known=new Set(groups.flatMap(g=>g.makes));
   const [picked,setPicked]=useState(value.filter(v=>known.has(v)));
   const initialOther=value.find(v=>!known.has(v))??"";
@@ -314,7 +387,7 @@ function MakesPopover({anchor,tender,value,onApply,onClose}:{anchor:DOMRect;tend
   </Popover>;
 }
 
-function Editor({projectId,editing,canEdit,onClose,onSaved}:{projectId:string;editing:{item:TdsItem|null;input:TdsItemInput};canEdit:boolean;onClose:()=>void;onSaved:(item:TdsItem,msg:string)=>void}){
+function Editor({projectId,editing,canEdit,procMakes,onClose,onSaved,onDelete}:{projectId:string;editing:{item:TdsItem|null;input:TdsItemInput};canEdit:boolean;procMakes?:Record<string,string>;onClose:()=>void;onSaved:(item:TdsItem,msg:string)=>void;onDelete?:()=>void}){
   const [form,setForm]=useState<TdsItemInput>(structuredClone(editing.input));
   const [busy,setBusy]=useState(false),[error,setError]=useState(""),[makes,setMakes]=useState<DOMRect|null>(null);
   const isNew=!editing.item,readOnly=!canEdit;
@@ -340,13 +413,13 @@ function Editor({projectId,editing,canEdit,onClose,onSaved}:{projectId:string;ed
       <div className="tdt-drawer-body">
         <fieldset disabled={readOnly||busy}>
           <div className="tdt-form">
-            {TDS_FIELDS.map(f=>{
+            {TDS_FIELDS.filter(f=>f.key!=="sNo").map(f=>{
               const v=form[f.key] as any;
               const wide=f.kind==="longtext"||f.kind==="makes"||f.key==="description";
               if(f.kind==="makes")return <div key={f.key} className="tdt-field wide"><span>{f.label}</span>
-                <button type="button" className="tdt-makes-field" data-pop-trigger onClick={e=>setMakes(m=>m?null:e.currentTarget.getBoundingClientRect())}><Makes list={form.proposedMakes}/><ChevronDown size={14}/></button></div>;
+                <button type="button" className="tdt-makes-field" data-pop-trigger onClick={e=>{const r=e.currentTarget.getBoundingClientRect();setMakes(m=>m?null:r);}}><Makes list={form.proposedMakes}/><ChevronDown size={14}/></button></div>;
               return <label key={f.key} className={wide?"wide":""}><span>{f.label}{f.required&&" *"}</span>
-                {f.kind==="select"?<select value={v??""} onChange={e=>set(f.key,e.target.value||null)}>{!f.required&&<option value="">—</option>}{f.options!.map(o=><option key={o}>{o}</option>)}</select>
+                {f.kind==="select"?<select value={v??""} onChange={e=>set(f.key,e.target.value||null)}>{!f.required&&<option value="">—</option>}{(f.key==="installationPriority"?fixChoices(v):f.options!).map(o=><option key={o}>{o}</option>)}</select>
                 :f.kind==="longtext"?<textarea rows={3} value={v??""} onChange={e=>set(f.key,e.target.value)}/>
                 :<input type={f.kind==="number"?"number":"text"} min={f.kind==="number"?0:undefined} value={v??""} onChange={e=>set(f.key,f.kind==="number"?(e.target.value===""?null:Number(e.target.value)):e.target.value)}/>}
               </label>;
@@ -356,9 +429,9 @@ function Editor({projectId,editing,canEdit,onClose,onSaved}:{projectId:string;ed
           {withLatest(form).map(r=><div key={r.revision} className="tdt-rev">
             <strong>{revisionLabel(r.revision)}</strong>
             <label><span>Target date</span><input type="date" value={r.targetDate??""} onChange={e=>setRev(r.revision,{targetDate:e.target.value||null})}/></label>
-            <label><span>Submission date</span><input type="date" value={r.submissionDate??""} onChange={e=>setRev(r.revision,{submissionDate:e.target.value||null})}/></label>
+            <label><span>Submission date</span><input type="date" max={today()} value={r.submissionDate??""} onChange={e=>setRev(r.revision,{submissionDate:e.target.value||null})}/></label>
             <label><span>Status</span><select value={r.status??""} onChange={e=>setRev(r.revision,{status:(e.target.value||null) as TdsStatus|null})}><option value="">{NOT_SUBMITTED}</option>{TDS_STATUSES.map(s=><option key={s}>{s}</option>)}</select></label>
-            <label><span>Reply date</span><input type="date" value={r.replyDate??""} onChange={e=>setRev(r.revision,{replyDate:e.target.value||null})}/></label>
+            <label><span>Reply date</span><input type="date" max={today()} value={r.replyDate??""} onChange={e=>setRev(r.revision,{replyDate:e.target.value||null})}/></label>
             <label className="wide"><span>Comment</span><textarea rows={2} value={r.comment} onChange={e=>setRev(r.revision,{comment:e.target.value})}/></label>
             {!readOnly&&r.revision===next-1&&r.revision>0&&<button type="button" className="tdt-icon" aria-label={`Remove ${revisionLabel(r.revision)}`} onClick={()=>setForm(f=>({...f,revisions:f.revisions.filter(x=>x.revision!==r.revision)}))}><Trash2 size={14}/></button>}
           </div>)}
@@ -367,12 +440,13 @@ function Editor({projectId,editing,canEdit,onClose,onSaved}:{projectId:string;ed
       <div className="tdt-drawer-foot">
         {error&&<p className="tdt-error" role="alert">{error}</p>}
         {readOnly?<span className="tdt-muted">View only.</span>:<>
+          {onDelete&&<button className="tdt-link tdt-delete" onClick={onDelete} disabled={busy}><Trash2 size={13}/>Delete submittal</button>}
           <span className="tdt-spacer"/>
           <button className="tdt-secondary" onClick={onClose} disabled={busy}>Cancel</button>
           <button className="tdt-primary" onClick={()=>void save()} disabled={busy}>{busy?"Saving…":isNew?"Add submittal":"Save changes"}</button>
         </>}
       </div>
     </aside>
-    {makes&&<MakesPopover anchor={makes} tender={form.tenderMakes} value={form.proposedMakes} onClose={()=>setMakes(null)} onApply={list=>{set("proposedMakes",list);setMakes(null);}}/>}
+    {makes&&<MakesPopover anchor={makes} tender={form.tenderMakes} procMake={procMakes?.[form.documentNo]} value={form.proposedMakes} onClose={()=>setMakes(null)} onApply={list=>{set("proposedMakes",list);setMakes(null);}}/>}
   </div>;
 }

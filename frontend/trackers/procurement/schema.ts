@@ -1,11 +1,13 @@
 // Procurement & Delivery tracker.
 // Single source of truth for fields, allowed values, worked-out columns (stage, balance …) and summary counts.
 // Used by the frontend page and by backend/trackers/procurement (validation + DB mapping).
-import { TDS_SERVICES, INSTALLATION_PRIORITIES } from "../tds/schema";
+import { TDS_SERVICES, INSTALLATION_PRIORITIES, FIX_VALUES, PRIORITIES } from "../tds/schema";
 
 export const PROC_SERVICES = TDS_SERVICES;
 export const FIXES = INSTALLATION_PRIORITIES;
+export { PRIORITIES };
 export const COMPARISON_STATUSES = ["Under Preparation", "Sent for Approval", "Approved"] as const;
+export const RFQ_STATUSES = ["Done", "Pending"] as const;
 export const ORDER_TYPES = ["PO", "LOI"] as const;
 /** Current stage, in order. Worked out from the dates / quantities, never typed in (same rule as the Excel sheet). */
 export const STAGES = ["Not Started", "RFQ Floated", "Comparison Done", "PO / LOI Issued", "Indent Received", "Under Manufacturing", "Part Delivered", "Fully Delivered"] as const;
@@ -32,6 +34,7 @@ export type ProcItem = {
   documentNo: string;
   description: string;
   installationPriority: string | null;
+  priority: string | null;       // A / B / C (shared with the TDS tracker)
   boqQty: string;                // free text: "120", "Incl. in MS pipe rates"
   unit: string;
   tenderMakes: string;
@@ -39,9 +42,12 @@ export type ProcItem = {
   vendor: string;
   leadTimeDays: number | null;
   rfqDate: string | null;
-  quotesReceived: number | null;
+  quotesReceived: number | null; // kept from the Excel import; not shown
+  rfqStatus: string | null;      // Done / Pending
+  rfqTargetDate: string | null;
   comparisonDate: string | null;
   comparisonStatus: string | null;
+  comparisonTargetDate: string | null;
   poTargetDate: string | null;
   orderType: string | null;
   poNo: string;
@@ -59,33 +65,37 @@ export type ProcItem = {
 
 export type ProcProject = { id: string; code: string; name: string };
 /** TDS status / proposed makes of the TDS item with the same Document No. */
-export type TdsLink = { status: string | null; makes: string[] };
+export type TdsLink = { status: string | null; makes: string[]; priority?: string | null };
 export type ProcPayload = { project: ProcProject | null; items: ProcItem[]; tds: Record<string, TdsLink> };
 
 export type ProcItemInput = Omit<ProcItem, "id" | "projectId" | "position" | "version">;
 export type ProcFieldKey = Exclude<keyof ProcItemInput, "lots">;
 
 type FieldKind = "text" | "longtext" | "int" | "qty" | "money" | "date" | "select";
-export type ProcField = { key: ProcFieldKey; label: string; short?: string; kind: FieldKind; section: string; required?: boolean; max?: number; options?: readonly string[] };
+export type ProcField = { key: ProcFieldKey; label: string; short?: string; kind: FieldKind; section: string; required?: boolean; max?: number; options?: readonly string[]; hidden?: boolean };
 
-export const PROC_SECTIONS = ["Material", "RFQ & comparison", "PO / LOI", "Site indent", "Manufacturing", "Remarks"] as const;
+export const PROC_SECTIONS = ["Material", "RFQ", "Comparison", "PO / LOI", "Site indent", "Manufacturing", "Remarks"] as const;
 
 export const PROC_FIELDS: ProcField[] = [
   { key: "sNo", label: "S. No.", kind: "int", section: "Material" },
   { key: "service", label: "Service", kind: "select", options: PROC_SERVICES, required: true, section: "Material" },
   { key: "description", label: "Description", kind: "text", required: true, max: 500, section: "Material" },
   { key: "documentNo", label: "Document No.", kind: "text", required: true, max: 100, section: "Material" },
-  { key: "installationPriority", label: "Priority (fix)", kind: "select", options: FIXES, section: "Material" },
+  { key: "installationPriority", label: "Installation Priority", kind: "select", options: FIX_VALUES, section: "Material" },
+  { key: "priority", label: "Priority", kind: "select", options: PRIORITIES, section: "Material" },
   { key: "boqQty", label: "BOQ Qty", kind: "text", max: 100, section: "Material" },
   { key: "unit", label: "Unit", kind: "text", max: 30, section: "Material" },
   { key: "leadTimeDays", label: "Total Lead Time (Days)", short: "Lead time (days)", kind: "int", section: "Material" },
   { key: "tenderMakes", label: "Tender Makes", kind: "longtext", max: 4000, section: "Material" },
   { key: "finalMake", label: "Final Make", kind: "text", max: 200, section: "Material" },
   { key: "vendor", label: "Vendor / Supplier", kind: "text", max: 200, section: "Material" },
-  { key: "rfqDate", label: "RFQ Date", kind: "date", section: "RFQ & comparison" },
-  { key: "quotesReceived", label: "Quotes Received (Nos)", short: "Quotes", kind: "int", section: "RFQ & comparison" },
-  { key: "comparisonDate", label: "Comparison Date", kind: "date", section: "RFQ & comparison" },
-  { key: "comparisonStatus", label: "Comparison Status", kind: "select", options: COMPARISON_STATUSES, section: "RFQ & comparison" },
+  { key: "rfqDate", label: "RFQ Date", kind: "date", section: "RFQ" },
+  { key: "rfqStatus", label: "RFQ Status", short: "Status", kind: "select", options: RFQ_STATUSES, section: "RFQ" },
+  { key: "rfqTargetDate", label: "RFQ Target Date", short: "Target date", kind: "date", section: "RFQ" },
+  { key: "quotesReceived", label: "Quotes Received (Nos)", short: "Quotes", kind: "int", section: "RFQ", hidden: true },
+  { key: "comparisonDate", label: "Comparison Date", kind: "date", section: "Comparison" },
+  { key: "comparisonStatus", label: "Comparison Status", kind: "select", options: COMPARISON_STATUSES, section: "Comparison" },
+  { key: "comparisonTargetDate", label: "Comparison Target Date", short: "Target date", kind: "date", section: "Comparison" },
   { key: "poTargetDate", label: "PO / LOI Target Date", short: "Target date", kind: "date", section: "PO / LOI" },
   { key: "orderType", label: "PO / LOI", short: "Type", kind: "select", options: ORDER_TYPES, section: "PO / LOI" },
   { key: "poNo", label: "PO / LOI No.", short: "No.", kind: "text", max: 100, section: "PO / LOI" },
@@ -123,9 +133,13 @@ export function stageOf(v: Calc): Stage {
   const b = orderBasis(v), got = totalDelivered(v);
   if (b && b > 0 && got >= b) return "Fully Delivered";
   if (got > 0) return "Part Delivered";
-  if (v.mfgClearanceDate) return "Under Manufacturing";
-  if (v.indentDate) return "Indent Received";
-  if (v.poDate) return "PO / LOI Issued";
+  // Indent and manufacturing only count once the PO / LOI is issued: a site indent can arrive
+  // while the item is still at RFQ or comparison, and must not make it look ordered.
+  if (v.poDate) {
+    if (v.mfgClearanceDate) return "Under Manufacturing";
+    if (v.indentDate) return "Indent Received";
+    return "PO / LOI Issued";
+  }
   if (v.comparisonDate) return "Comparison Done";
   if (v.rfqDate) return "RFQ Floated";
   return "Not Started";
@@ -159,7 +173,7 @@ export function countItems(items: ProcItemInput[], today: string): ProcCounts {
   return {
     total: items.length,
     byStage: Object.fromEntries(STAGES.map(s => [s, stages.filter(x => x === s).length])) as Record<Stage, number>,
-    byFix: Object.fromEntries(FIXES.map(f => [f, items.filter(i => i.installationPriority === f).length])),
+    byFix: Object.fromEntries(FIX_VALUES.map(f => [f, items.filter(i => i.installationPriority === f).length])),
     poOverdue: items.filter(i => poOverdue(i, today)).length,
     deliveryOverdue: items.filter(i => deliveryOverdue(i, today)).length,
     ordered: items.filter(i => i.poDate).length,
@@ -219,7 +233,7 @@ export function validateItemInput(input: any): ProcItemInput {
 }
 
 export const emptyItem = (): ProcItemInput => ({
-  sNo: null, service: "FPS", documentNo: "", description: "", installationPriority: null, boqQty: "", unit: "", tenderMakes: "", finalMake: "", vendor: "",
-  leadTimeDays: null, rfqDate: null, quotesReceived: null, comparisonDate: null, comparisonStatus: null, poTargetDate: null, orderType: null, poNo: "",
+  sNo: null, service: "FPS", documentNo: "", description: "", installationPriority: null, priority: null, boqQty: "", unit: "", tenderMakes: "", finalMake: "", vendor: "",
+  leadTimeDays: null, rfqDate: null, rfqStatus: null, rfqTargetDate: null, quotesReceived: null, comparisonDate: null, comparisonStatus: null, comparisonTargetDate: null, poTargetDate: null, orderType: null, poNo: "",
   poDate: null, orderQty: null, orderValue: null, indentNo: "", indentDate: null, indentQty: null, mfgClearanceDate: null, remarks: "", lots: [],
 });

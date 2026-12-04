@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import type {PoolConnection, RowDataPacket, ResultSetHeader} from 'mysql2/promise';
 import {trackerPool} from '../db';
+import {syncMaterial,deleteMaterial,type Material} from '../material-sync';
 import {idValid,transaction,ensureProject as ensureTrackerProject,databaseError} from '../common';
 import {validateItemInput,TdsValidationError,type TdsItem,type TdsItemInput,type TdsPayload,type TdsProject} from '../../../frontend/trackers/tds/schema';
 
@@ -28,6 +29,9 @@ async function writeRevisions(c:PoolConnection,itemId:string,input:TdsItemInput)
   for(const r of input.revisions)await c.execute('INSERT INTO tracker_tds_revisions (item_id,revision,target_date,submission_date,status,reply_date,comment) VALUES (?,?,?,?,?,?,?)',[itemId,r.revision,r.targetDate,r.submissionDate,r.status,r.replyDate,r.comment]);
 }
 
+/** The material details shared with the Procurement tracker. */
+const material=(i:TdsItemInput):Material=>({service:i.service,documentNo:i.documentNo,description:i.description,quantity:i.quantity,unit:i.unit,tenderMakes:i.tenderMakes,installationPriority:i.installationPriority,priority:i.priority,leadTimeDays:i.leadTimeDays});
+
 async function loadItem(c:PoolConnection,id:string){
   const [rows]=await c.query<RowDataPacket[]>('SELECT * FROM tracker_tds_items WHERE id=?',[id]);
   if(!rows.length)return null;
@@ -45,7 +49,15 @@ export async function readTds(projectId:string|null):Promise<TdsPayload>{
   const [revs]=await pool.query<RowDataPacket[]>('SELECT r.* FROM tracker_tds_revisions r JOIN tracker_tds_items i ON i.id=r.item_id WHERE i.project_id=? ORDER BY r.item_id,r.revision',[project.id]);
   const byItem=new Map<string,RowDataPacket[]>();
   for(const r of revs){const list=byItem.get(r.item_id)??[];list.push(r);byItem.set(r.item_id,list);}
-  return {projects:[project],project,items:rows.map(r=>toItem(r,byItem.get(r.id)??[]))};
+  return {projects:[project],project,items:rows.map(r=>toItem(r,byItem.get(r.id)??[])),procurementMakes:await readProcurementMakes(project.id)};
+}
+
+/** Final make chosen in the Procurement tracker, per Document No. Empty when that tracker is not set up. */
+async function readProcurementMakes(projectId:string):Promise<Record<string,string>>{
+  try{
+    const [rows]=await trackerPool().query<RowDataPacket[]>("SELECT document_no,final_make FROM tracker_procurement_items WHERE project_id=? AND final_make<>''",[projectId]);
+    return Object.fromEntries(rows.map(r=>[r.document_no,r.final_make]));
+  }catch(error:any){if(error?.code==='ER_NO_SUCH_TABLE')return {};throw error;}
 }
 
 export async function createTds(projectId:unknown,raw:unknown):Promise<TdsItem>{
@@ -58,14 +70,17 @@ export async function createTds(projectId:unknown,raw:unknown):Promise<TdsItem>{
     const id=randomUUID();
     await c.execute('INSERT INTO tracker_tds_items (id,project_id,position,s_no,service,document_no,description,quantity,unit,tender_makes,proposed_makes,installation_priority,priority,lead_time_days,remarks) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',[id,projectId,Number(max[0].next),...itemColumns(input)]);
     await writeRevisions(c,id,input);
+    await syncMaterial(c,'procurement',projectId,material(input));
     return (await loadItem(c,id))!;
   });
 }
 
 async function applyUpdate(c:PoolConnection,id:string,version:number,input:TdsItemInput){
+  const [before]=await c.query<RowDataPacket[]>('SELECT project_id,document_no FROM tracker_tds_items WHERE id=?',[id]);
   const [result]=await c.execute<ResultSetHeader>('UPDATE tracker_tds_items SET s_no=?,service=?,document_no=?,description=?,quantity=?,unit=?,tender_makes=?,proposed_makes=?,installation_priority=?,priority=?,lead_time_days=?,remarks=?,version=version+1 WHERE id=? AND version=?',[...itemColumns(input),id,version]);
   if(!result.affectedRows)throw new TdsValidationError(`${input.documentNo} was changed or deleted by someone else. Reload and try again.`,409);
   await writeRevisions(c,id,input);
+  await syncMaterial(c,'procurement',before[0].project_id,material(input),before[0].document_no);
   return (await loadItem(c,id))!;
 }
 
@@ -87,8 +102,12 @@ export async function updateManyTds(changes:unknown):Promise<TdsItem[]>{
 
 export async function deleteTds(id:unknown,version:unknown){
   if(!idValid(id)||typeof version!=='number'||!Number.isInteger(version))throw new TdsValidationError('Invalid TDS item.');
-  const [result]=await trackerPool().execute<ResultSetHeader>('DELETE FROM tracker_tds_items WHERE id=? AND version=?',[id,version]);
-  if(!result.affectedRows)throw new TdsValidationError('This item was changed or deleted by someone else. Reload and try again.',409);
+  await transaction(async c=>{
+    const [rows]=await c.query<RowDataPacket[]>('SELECT project_id,document_no FROM tracker_tds_items WHERE id=? AND version=? FOR UPDATE',[id,version]);
+    if(!rows.length)throw new TdsValidationError('This item was changed or deleted by someone else. Reload and try again.',409);
+    await c.execute('DELETE FROM tracker_tds_items WHERE id=?',[id]);
+    await deleteMaterial(c,'procurement',rows[0].project_id,rows[0].document_no);
+  });
 }
 
 export function tdsError(error:unknown){

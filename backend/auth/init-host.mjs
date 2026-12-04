@@ -10,7 +10,7 @@ if(!settings.origin.startsWith('https://')||settings.secret.length<32||!settings
 const pool=mysql.createPool({...readConfig(),connectionLimit:2});
 try{
  const sql=await readFile(new URL('../mysql/schema.sql',import.meta.url),'utf8');
- for(const statement of sql.split(';').map(s=>s.trim()).filter(Boolean))await pool.promise().query(statement);
+ for(const statement of sql.replace(/^\s*--.*$/gm,'').split(';').map(s=>s.trim()).filter(Boolean))await pool.promise().query(statement);
  const migrations=await getMigrations(authOptions(pool,settings,async()=>{throw new Error('Setup cannot send emails.');}));
  await migrations.runMigrations();
  await pool.promise().query('ALTER TABLE dash_auth_verification MODIFY id VARCHAR(255) NOT NULL');
