@@ -1,59 +1,69 @@
 "use client";
-import React,{useEffect,useMemo,useState} from "react";
-import {Download,ExternalLink,FileSpreadsheet,FileText,File,FolderOpen,Search} from "lucide-react";
+import React,{useCallback,useEffect,useMemo,useState} from "react";
+import {Download,ExternalLink,FileSpreadsheet,FileText,File,PencilRuler,Search,Upload} from "lucide-react";
+import {useAuth} from "@/components/auth-provider";
+import DocumentUploadDialog from "@/components/document-upload";
 import {dateLabel} from "@/lib/project";
+import {DRAWINGS_FOLDER,documentLabel} from "@/lib/documents";
 import {SectionTitle} from "../shared/page-ui";
 import type {PageProps} from "./types";
 
-type Doc={name:string;path:string;size:number;modified:string};
-type Category={name:string;files:Doc[]};
+type Doc={name:string;path:string;size:number;modified:string;sub:string};
+type Category={folder:string;files:Doc[]};
 
 const size=(bytes:number)=>bytes>=1048576?`${(bytes/1048576).toFixed(1)} MB`:`${Math.max(1,Math.round(bytes/1024))} KB`;
 const ext=(name:string)=>name.split(".").pop()?.toLowerCase()||"";
 const title=(name:string)=>name.replace(/\.[^.]+$/,"");
-// Folder names are numbered for ordering on disk ("01 Contract & LOI"); the number is not shown.
-const heading=(name:string)=>name.replace(/(^|\/ )\d+\s+/g,"$1");
-function Icon({name}:{name:string}){const e=ext(name);return e==="pdf"?<FileText size={18} strokeWidth={1.6}/>:/^xls/.test(e)?<FileSpreadsheet size={18} strokeWidth={1.6}/>:<File size={18} strokeWidth={1.6}/>;}
+function Icon({name}:{name:string}){const e=ext(name);return e==="pdf"?<FileText size={18} strokeWidth={1.6}/>:/^xls/.test(e)?<FileSpreadsheet size={18} strokeWidth={1.6}/>:/^(dwg|dxf)$/.test(e)?<PencilRuler size={18} strokeWidth={1.6}/>:<File size={18} strokeWidth={1.6}/>;}
 
 export default function ProjectDocumentsPage({p}:PageProps){
+  const {canEdit}=useAuth();
   const [categories,setCategories]=useState<Category[]|null>(null);
   const [error,setError]=useState("");
   const [search,setSearch]=useState("");
-  useEffect(()=>{
-    let active=true;
-    fetch(`/api/project-documents?project=${encodeURIComponent(p.id)}`,{cache:"no-store"})
-      .then(async r=>{const data=await r.json();if(!r.ok)throw new Error(data.error||"Documents could not be loaded.");if(active)setCategories(data.categories);})
-      .catch(e=>{if(active)setError(e.message);});
-    return()=>{active=false;};
-  },[p.id]);
-  const shown=useMemo(()=>{
-    const q=search.trim().toLowerCase();
-    return (categories||[]).map(c=>({...c,files:q?c.files.filter(f=>f.name.toLowerCase().includes(q)||c.name.toLowerCase().includes(q)):c.files})).filter(c=>c.files.length);
-  },[categories,search]);
+  const [uploading,setUploading]=useState<{folder?:string}|null>(null);
+  const load=useCallback(()=>fetch(`/api/project-documents?project=${encodeURIComponent(p.id)}`,{cache:"no-store"})
+    .then(async r=>{const data=await r.json();if(!r.ok)throw new Error(data.error||"Documents could not be loaded.");setCategories(data.categories);setError("");})
+    .catch(e=>setError(e.message)),[p.id]);
+  useEffect(()=>{void load();},[load]);
+  const q=search.trim().toLowerCase();
+  const shown=useMemo(()=>(categories||[]).map(c=>({...c,files:q?c.files.filter(f=>`${f.name} ${f.sub} ${documentLabel(c.folder)}`.toLowerCase().includes(q)):c.files})).filter(c=>!q||c.files.length),[categories,q]);
   const link=(doc:Doc,download?:boolean)=>`/api/project-documents?project=${encodeURIComponent(p.id)}&file=${encodeURIComponent(doc.path)}${download?"&download=1":""}`;
   const total=(categories||[]).reduce((n,c)=>n+c.files.length,0);
+  const filled=(categories||[]).filter(c=>c.files.length).length;
 
-  if(error)return <div className="error-banner" role="alert"><span>{error}</span></div>;
+  if(error&&!categories)return <div className="error-banner" role="alert"><span>{error}</span></div>;
   if(!categories)return <div className="empty" role="status">Loading documents…</div>;
-  if(!total)return <section className="surface"><div className="documents-empty"><FolderOpen size={28} strokeWidth={1.4}/><h2>No documents yet</h2><p>Client input documents for {p.name} will appear here once they are added to the project.</p></div></section>;
+
+  const row=(doc:Doc)=><li key={doc.path}>
+    <a className="documents-file" href={link(doc)} target="_blank" rel="noopener">
+      <span className={`documents-icon ${ext(doc.name)}`}><Icon name={doc.name}/></span>
+      <span className="documents-name"><b>{title(doc.name)}</b><small>{ext(doc.name).toUpperCase()} · {size(doc.size)} · Added {dateLabel(doc.modified.slice(0,10))}</small></span>
+    </a>
+    <div className="documents-actions">
+      <a className="btn" href={link(doc)} target="_blank" rel="noopener"><ExternalLink size={13}/>Open</a>
+      <a className="btn" href={link(doc,true)} download><Download size={13}/>Download</a>
+    </div>
+  </li>;
 
   return <div className="documents">
     <div className="documents-bar">
-      <div className="documents-count"><strong>{total}</strong><span>documents</span><i/><strong>{categories.length}</strong><span>categories</span></div>
-      <label className="search-field documents-search"><Search size={14}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search documents" aria-label="Search documents"/></label>
+      <div className="documents-count"><strong>{total}</strong><span>{total===1?"document":"documents"}</span><i/><strong>{filled}</strong><span>of {categories.length} categories</span></div>
+      <div className="documents-tools">
+        <label className="search-field documents-search"><Search size={14}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search documents" aria-label="Search documents"/></label>
+        {canEdit&&<button className="btn primary documents-upload" onClick={()=>setUploading({})}><Upload size={14}/>Upload documents</button>}
+      </div>
     </div>
-    {shown.length?shown.map(c=><section className="surface documents-group" key={c.name}>
-      <SectionTitle action={<span className="documents-group-count">{c.files.length} {c.files.length===1?"file":"files"}</span>}>{heading(c.name)}</SectionTitle>
-      <ul className="documents-list">{c.files.map(doc=><li key={doc.path}>
-        <a className="documents-file" href={link(doc)} target="_blank" rel="noopener">
-          <span className={`documents-icon ${ext(doc.name)}`}><Icon name={doc.name}/></span>
-          <span className="documents-name"><b>{title(doc.name)}</b><small>{ext(doc.name).toUpperCase()} · {size(doc.size)} · Added {dateLabel(doc.modified.slice(0,10))}</small></span>
-        </a>
-        <div className="documents-actions">
-          <a className="btn" href={link(doc)} target="_blank" rel="noopener"><ExternalLink size={13}/>Open</a>
-          <a className="btn" href={link(doc,true)} download><Download size={13}/>Download</a>
-        </div>
-      </li>)}</ul>
-    </section>):<div className="empty">No documents match “{search}”.</div>}
+    {error&&<div className="error-banner" role="alert"><span>{error}</span></div>}
+    {shown.length?shown.map(c=>{
+      const subs=[...new Set(c.files.map(f=>f.sub))];
+      return <section className="surface documents-group" key={c.folder}>
+        <SectionTitle action={<span className="documents-group-actions"><span className="documents-group-count">{c.files.length} {c.files.length===1?"file":"files"}</span>{canEdit&&<button className="text-link" onClick={()=>setUploading({folder:c.folder})}><Upload size={13}/>Upload</button>}</span>}>{documentLabel(c.folder)}</SectionTitle>
+        {!c.files.length?<p className="documents-none">{c.folder===DRAWINGS_FOLDER?"No client drawings yet. Upload them by discipline: architectural, structural, electrical, HVAC, PHE, fire and ELV.":"No documents in this category yet."}</p>
+          :subs.length===1&&!subs[0]?<ul className="documents-list">{c.files.map(row)}</ul>
+          :subs.map(sub=><div className="documents-sub" key={sub||"_"}><h3>{sub||"General"}<small>{c.files.filter(f=>f.sub===sub).length}</small></h3><ul className="documents-list">{c.files.filter(f=>f.sub===sub).map(row)}</ul></div>)}
+      </section>;
+    }):<div className="empty">No documents match “{search}”.</div>}
+    {uploading&&<DocumentUploadDialog projectId={p.id} projectName={p.name} defaultFolder={uploading.folder} onClose={()=>setUploading(null)} onUploaded={()=>void load()}/>}
   </div>;
 }
