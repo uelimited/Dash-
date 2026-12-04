@@ -7,6 +7,7 @@
     "start": "npm --prefix frontend run start",
     "db:setup": "powershell -NoProfile -File backend/setup-mysql.ps1",
     "db:check": "npm --prefix backend run check",
+    "db:schema": "node backend/mysql/export-schema.mjs",
     "tracker:tds:import": "node backend/trackers/tds/import-excel.mjs",
     "tracker:procurement:import": "node backend/trackers/procurement/import-excel.mjs",
     "tracker:drawing:import": "node backend/trackers/drawing/import-excel.mjs",
