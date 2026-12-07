@@ -4,7 +4,15 @@ const nextConfig: NextConfig = {
   distDir: process.env.NODE_ENV === 'production' ? '.next-production' : '.next-ue',
   outputFileTracingRoot: path.resolve(__dirname, '..'),
   async redirects() {
-    return [{ source: '/site', has: [{ type: 'query', key: 'tab', value: 'stock' }], destination: '/site-stock', permanent: false }];
+    return [
+      { source: '/site', has: [{ type: 'query', key: 'tab', value: 'stock' }], destination: '/site-stock', permanent: false },
+      { source: '/trackers', destination: '/', permanent: false },
+      { source: '/trackers/drawing', destination: '/design', permanent: false },
+      { source: '/design/drawing', destination: '/design', permanent: false },
+      { source: '/trackers/wms', destination: '/wms', permanent: false },
+      { source: '/trackers/tds', destination: '/tds', permanent: false },
+      { source: '/trackers/procurement', destination: '/procurement', permanent: false },
+    ];
   },
   outputFileTracingExcludes: {'/*': ['../backend/**/.env*', '../backend/**/*.log']},
 };

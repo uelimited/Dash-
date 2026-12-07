@@ -1,3 +1,4 @@
+import { python } from './run-python.mjs';
 import {spawn} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
 import {createConnection} from 'node:net';
@@ -8,7 +9,6 @@ import path from 'node:path';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const backendPort=Number(process.env.DASH_BACKEND_PORT || '3300');
 const mode=process.argv[2]==='start'?'start':'dev';
-const python=process.env.DASH_PYTHON || (process.platform==='win32'?'python':'python3');
 let backend, child;
 
 function exitOf(process) {
@@ -45,12 +45,12 @@ try{
   const stop=()=>{child?.kill();backend?.kill();};
   process.on('SIGINT',stop);process.on('SIGTERM',stop);
   const waitForBackend=async()=>{
-    for(let attempt=0;attempt<40;attempt++){
+    for(const deadline=Date.now()+30000;Date.now()<deadline;){
       const response=await fetch(`http://127.0.0.1:${backendPort}/health`,{signal:AbortSignal.timeout(500)}).catch(()=>null);
       if(response?.ok&&(await response.json()).backend==='python')return;
       await delay(150);
     }
-    throw new Error('The Python backend did not start. Check that Python is installed.');
+    throw new Error('The Python backend did not become ready. Check the database connection and backend logs.');
   };
   await Promise.race([waitForBackend(),backendExit.then(()=>{throw new Error('The Python backend stopped during startup.');})]);
   child=spawn(process.execPath,[path.join(root,'node_modules/next/dist/bin/next'),mode,'--hostname','127.0.0.1','--port','3000'],{cwd:root,env,stdio:'inherit',windowsHide:true});

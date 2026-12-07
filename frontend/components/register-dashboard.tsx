@@ -9,10 +9,10 @@ import TdsImport from "./tds-import";
 import {workspaceRequest} from "@/lib/local-workspace";
 import TrackerColumnFilters from "./tracker-column-filters";
 
-type Props={project:Project;workspaceVersion:number;section:TrackerSection;filters:TrackerFilters;onFilters:(f:TrackerFilters)=>void;onDetail:(r:Row)=>void;onEdit:(r:Row)=>void;onAdd:()=>void;onSources:()=>void};
+type Props={project:Project;workspaceVersion:number;section:TrackerSection;filters:TrackerFilters;onFilters:(f:TrackerFilters)=>void;onDetail:(r:Row)=>void;onEdit:(r:Row)=>void;onAdd:()=>void;onTracker:()=>void};
 function Dot({color}:{color:string}){return <i className="chart-dot" style={{background:color}}/>}
  
-export default function RegisterDashboard({project:p,workspaceVersion,section,filters:f,onFilters,onDetail,onEdit,onAdd,onSources}:Props){
+export default function RegisterDashboard({project:p,workspaceVersion,section,filters:f,onFilters,onDetail,onEdit,onAdd,onTracker}:Props){
   const canEdit=true;
   const [useWorkbook,setUseWorkbook]=useState(true);
   const [deleting,setDeleting]=useState(false);
@@ -98,7 +98,7 @@ export default function RegisterDashboard({project:p,workspaceVersion,section,fi
         const nextColumns=trackerFilterColumns(section,trackerDisplayColumns(p,section,next));
         setUseWorkbook(next);
         change({conditions:f.conditions.filter(condition=>nextColumns.some(column=>column.key===condition.column))});
-      }}><option value="workbook">Workbook columns</option><option value="dash">Dash columns</option></select></label>}<span className="tracker-mode"><FileSpreadsheet size={14}/>Complete tracker</span>{canEdit&&<button className="button" onClick={onAdd}><Plus size={14}/>Add row</button>}</div></div>
+      }}><option value="workbook">Workbook columns</option><option value="dash">Dash columns</option></select></label>}<button type="button" className="btn" onClick={onTracker}><FileSpreadsheet size={14}/>Open tracker sheet</button>{canEdit&&<button className="button" onClick={onAdd}><Plus size={14}/>Add row</button>}</div></div>
       <div className="tracker-filters"><SlidersHorizontal size={15}/><label><span>{section==="tds"?"Approval status":"Stage"}</span><select aria-label="Status filter" value={f.status} onChange={e=>change({status:e.target.value})}><option>All statuses</option>{(section==="tds"?[...TDS,"All approvals"]:[...STAGES,"Ordered"]).map(s=><option key={s}>{s}</option>)}</select></label>{section==="procurement"&&<label><span>Budget</span><select aria-label="Budget filter" value={f.budget} onChange={e=>change({budget:e.target.value})}>{BUDGET_FILTERS.map(s=><option key={s}>{s}</option>)}</select></label>}<span className="tracker-filter-hint">Charts show all statuses in the selected scope</span>{hasFilters&&<button className="reset-tracker" onClick={clear}>Clear all</button>}</div>
       <TrackerColumnFilters columns={filterColumns} trades={trades} conditions={f.conditions} onChange={conditions=>change({conditions})}/>
       {activeFilters.length>0&&<div className="tracker-active-filters">{activeFilters.map(([key,value,empty])=><button key={key} onClick={()=>change({[key]:empty})} aria-label={`Remove ${key} filter: ${value}`}>{key==="search"?`Search: ${value}`:value}<X size={11}/></button>)}</div>}

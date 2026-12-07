@@ -8,7 +8,13 @@ export type Row = { id: string; [key: string]: any };
 export const inRegister = (row: Row, section: "tds"|"procurement") => !Array.isArray(row.registerSections) || row.registerSections.includes(section);
 export type WorkbookColumn = {key:string;label:string;group:string;procurement:boolean;field?:string};
 export type TrackerWorkbookLayout = {materialLabel:string;columns:WorkbookColumn[]};
-export type Project = { id: string; name: string; code: string; client: string; location: string; type: string; demo: boolean; start: string; end: string; asOf: string; contract: number; budget: number|null; retention: number|null; paymentDays: number|null; advance: number|null; monthlyAllowance: number; notes: string; trades: string[]; stock: Row[]; siteSetup?: Row[]; siteVendors?: Row[]; sitePeople?: Row[]; siteOrgBoard?: SiteOrgBoard; monthly: Row[]; items: Row[]; design: Row[]; fronts: Row[]; milestones: Row[]; expenses: Row[]; bills: Row[]; recurring: Row[]; history: Row[]; sources?: Record<string,SourceInfo>; appliedUpdates?: string[]; trackerWorkbook?: TrackerWorkbookLayout; procurementWorkbook?: TrackerWorkbookLayout; };
+import type {SiteLocations} from "./site-locations";
+
+export type ProjectStatus = "Active" | "On hold" | "Discontinued";
+export const PROJECT_STATUSES: ProjectStatus[] = ["Active", "On hold", "Discontinued"];
+/** Project status; older records without one are Active. */
+export const projectStatus = (p: Pick<Project,"status">): ProjectStatus => PROJECT_STATUSES.includes(p.status as ProjectStatus) ? p.status! : "Active";
+export type Project = { status?: ProjectStatus; gst?: number; margin?: number; siteLocations?: SiteLocations; dismissedRegisterTargets?: Record<string, string>; id: string; name: string; code: string; client: string; location: string; type: string; demo: boolean; start: string; end: string; asOf: string; contract: number; budget: number|null; retention: number|null; paymentDays: number|null; advance: number|null; monthlyAllowance: number; notes: string; trades: string[]; stock: Row[]; siteSetup?: Row[]; siteVendors?: Row[]; sitePeople?: Row[]; siteOrgBoard?: SiteOrgBoard; monthly: Row[]; wms?: Row[]; items: Row[]; design: Row[]; fronts: Row[]; milestones: Row[]; expenses: Row[]; bills: Row[]; recurring: Row[]; history: Row[]; sources?: Record<string,SourceInfo>; appliedUpdates?: string[]; trackerWorkbook?: TrackerWorkbookLayout; procurementWorkbook?: TrackerWorkbookLayout; };
 export type Workspace = { projects: Project[]; productivity?: ProductivityRecord[] };
 export type SourceInfo = { file:string; sheet:string; asOf:string; updatedAt:string; rows:number; preservedManualFields?:number; note?:string };
 export const uid = () => typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `r${Date.now()}${Math.random().toString(16).slice(2)}`;
@@ -18,6 +24,14 @@ export const approved = (r: Row) => ["Approved", "Approved with comments"].inclu
 export const ordered = (r: Row) => ["LOI sent", "PO sent", "Delivered"].includes(r.stage);
 export const hasBudget = (r: Row) => r.budget !== null && r.budget !== undefined && r.budget !== "" && Number.isFinite(Number(r.budget));
 export const hasOrderValue = (r:Row) => r.commitment !== null && r.commitment !== undefined && r.commitment !== "" && Number.isFinite(Number(r.commitment));
+/** GST % of the project (0 when not set). */
+export const gstRate = (p: Pick<Project,"gst">) => Number.isFinite(Number(p.gst)) ? Number(p.gst) : 0;
+/** Contract value with GST added (the contract value itself is entered excluding GST). */
+export const contractWithGst = (p: Pick<Project,"contract"|"gst">) => Math.round(Number(p.contract||0) * (1 + gstRate(p) / 100));
+/** Margin % kept by the company out of the project cost (15 when not set). */
+export const marginRate = (p: Pick<Project,"margin">) => Number.isFinite(Number(p.margin)) && p.margin !== null && p.margin !== undefined ? Number(p.margin) : 15;
+/** Purchase budget: project cost (incl. GST) less the margin kept. */
+export const purchaseBudget = (p: Pick<Project,"contract"|"gst"|"margin">) => Math.round(contractWithGst(p) * (1 - marginRate(p) / 100));
 export const variance = (r: Row) => Number(r.budget || 0) - Number(r.commitment || 0);
 export function money(n: number, full = false) { const v = Number(n) || 0; const sign=v<0?"−":""; const a=Math.abs(v); if(full) return sign+"₹"+a.toLocaleString("en-IN",{maximumFractionDigits:0}); return sign+"₹"+(a>=1e7?(a/1e7).toFixed(2)+" Cr":a>=1e5?(a/1e5).toFixed(1)+" L":a.toLocaleString("en-IN",{maximumFractionDigits:0})); }
 export const dateLabel = (s: string) => s ? s.length===7 ? new Date(s+"-01T12:00:00").toLocaleDateString("en-GB",{month:"short",year:"numeric"}) : new Date(s+"T12:00:00").toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"}) : "—";

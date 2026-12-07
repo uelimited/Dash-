@@ -10,4 +10,12 @@ Dash runs on this computer without sign-in.
 
 - `frontend/app` contains each screen in its route's `page.tsx` and the API routes. Reusable UI lives in `frontend/components`.
 - `backend` runs the Python API and owns all SQLite reads, writes and transactions. The API reuses frontend register rules and Excel parsing for compatibility. `npm run dev` and `npm start` launch both services.
-- `Database` contains `schema.sql` and the local `dash.sqlite` file.
+- `Database` contains the database schemas and the local `dash.sqlite` file.
+
+To move Dash to Supabase, use a server-side Postgres connection string from the Supabase Connect panel. Use the Session pooler on IPv4. Save the full URL as `SUPABASE_DB_URL` in the ignored `backend/.env` file. Keep the SQLite database as the source until the copy has been verified.
+
+1. Install `python -m pip install -r backend/requirements.txt` in the Python environment Dash uses.
+2. Stop Dash and run `npm run supabase:migrate -- --apply`, then `npm run supabase:migrate -- --verify`.
+3. Set `DASH_STORAGE=supabase` in `backend/.env`, start Dash, and run `npm run db:check`.
+
+The migration copies the SQLite tables into the private `dash_live` schema by default and refuses to overwrite existing, different data. Keep the Supabase connection string server-side. The publishable key is only for the connection check.

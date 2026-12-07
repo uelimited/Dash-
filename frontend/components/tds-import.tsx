@@ -51,7 +51,7 @@ export default function TdsImport({projectId}:{projectId:string}){
       }
       const applied=result as {entry:TdsImportEntry;saved:SavedWorkspace};
       window.dispatchEvent(new CustomEvent(workspaceEvent,{detail:applied.saved}));
-      setSuccess(`${applied.entry.updated} updated · ${applied.entry.added??0} added. The original workbook is available under Source files.`);
+      setSuccess(`${applied.entry.updated} updated · ${applied.entry.added??0} added.`);
       setPreview(undefined);
       setFile(undefined);
       dialog.current?.close();

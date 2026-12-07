@@ -12,6 +12,9 @@ try {
     if (request.action === 'workspace') {
       const { updateWorkspace } = await import('../lib/domain/workspace.ts');
       result = updateWorkspace(request.saved, request.method, request.input);
+    } else if (request.action === 'shivam-tracker') {
+      const { shivamTracker } = await import('../lib/domain/shivam-trackers.ts');
+      result = shivamTracker(request.workspace, request.kind, request.projectId, request.method, request.input);
     } else if (request.action === 'workbook') {
       const { prepareWorkbook } = await import('../lib/domain/workbook.ts');
       result = await prepareWorkbook(request);

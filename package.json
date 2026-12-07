@@ -5,9 +5,15 @@
     "dev": "npm --prefix frontend run dev",
     "build": "npm --prefix frontend run build",
     "start": "npm --prefix frontend run start",
-    "db:check": "python backend/check.py"
+    "db:check": "node frontend/scripts/run-python.mjs backend/check.py",
+    "supabase:check": "node frontend/scripts/run-python.mjs backend/supabase.py",
+    "supabase:migrate": "node frontend/scripts/run-python.mjs backend/migrate_supabase.py"
   },
   "engines": {
     "node": ">=22.13.0"
+  },
+  "dependencies": {
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.120.0"
   }
 }

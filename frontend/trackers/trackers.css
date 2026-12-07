@@ -1,0 +1,21 @@
+/* Trackers hub (/trackers?project=…) */
+.trk-hub{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;margin-bottom:30px}
+.trk-card{display:flex;align-items:flex-start;gap:14px;text-align:left;font:inherit;color:#344258;background:#fff;border:1px solid #e3e8ef;border-radius:14px;padding:18px;position:relative;min-height:128px}
+button.trk-card{cursor:pointer;transition:border-color .15s,box-shadow .15s}
+button.trk-card:hover{border-color:#b9cdea;box-shadow:0 6px 18px #18325412}
+.trk-icon{display:grid;place-items:center;width:42px;height:42px;border-radius:11px;flex:none}
+.trk-card.tds .trk-icon{background:#e8f0fd;color:#2f6fc2}
+.trk-card.procurement .trk-icon{background:#e5f4f1;color:#14706a}
+.trk-card.drawing .trk-icon{background:#efe9fb;color:#6b48b8}
+.trk-card.wms .trk-icon{background:#e3f4ea;color:#1f7246}
+.trk-body{display:flex;flex-direction:column;gap:6px;flex:1;min-width:0}
+.trk-body strong{font-size:16px;font-weight:650;color:#1d2b40}
+.trk-body>span{font-size:12px;color:#7a869a;line-height:1.5}
+.trk-stats{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px;font-size:12px!important;color:#6b7891!important}
+.trk-stats b{color:#1d2b40;font-weight:650}
+.trk-stats i{width:3px;height:3px;border-radius:50%;background:#c3cad5;margin:0 3px}
+.trk-open{display:flex;align-items:center;gap:4px;font-size:12px;font-weight:600;color:#2f6fc2;align-self:flex-end}
+.trk-card.soon{opacity:.75;background:#fbfcfd}
+.trk-badge{font-size:10px;font-weight:600;color:#8a95a6;background:#f0f2f5;border-radius:12px;padding:3px 9px;align-self:flex-start;white-space:nowrap}
+/* Trackers hub: the project name in the top bar. */
+.topbar .topbar-project{font-size:14px;font-weight:650;color:#1d2b40;letter-spacing:-.1px;margin-right:16px}

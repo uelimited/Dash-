@@ -3,18 +3,20 @@
 import ProjectControl from "@/components/project-control";
 import SiteTabs from "@/components/site-tabs";
 import Records from "@/components/site-records";
+import SiteLocationsPanel from "./site-locations";
 import type { PageProps } from "@/lib/page-navigation";
 import { dateLabel } from "@/lib/project";
 import { Status, SectionTitle } from "@/components/shared/page-ui";
 import { useState } from "react";
 import { SITE_AREAS } from "@/lib/fields";
-function SiteSetup({p,edit,add}:PageProps){
+function SiteSetup({p,edit,add,saveProject}:PageProps){
   const canEdit=true;
   const [area,setArea]=useState("");
   const [status,setStatus]=useState("");
   const vendors=p.siteVendors??[];
   return <div className="project-section-stack">
     {canEdit&&<div className="project-section-actions"><button className="btn primary" onClick={()=>add("siteSetup")}>Add setup task</button></div>}
+    <SiteLocationsPanel p={p} saveProject={saveProject}/>
     <div className="project-setup-grid">{SITE_AREAS.map(areaName=>{
       const tasks=(p.siteSetup??[]).filter(task=>task.area===areaName);
       return <section className="surface" key={areaName}>

@@ -1,5 +1,5 @@
 import { inRegister, type Project, Row, TDS, STAGES, approved, ordered, hasBudget, hasOrderValue, variance, sum } from "./project";
-import { comparableOrder } from "./overview";
+import { comparableOrder, OVERVIEW_TDS, PIPELINE, pipelineOf, tdsBucket } from "./overview";
 
 export type TrackerSection="tds"|"procurement";
 export type ColumnOperator="contains"|"notContains"|"equals"|"notEquals"|"greater"|"less"|"blank"|"notBlank";
@@ -24,6 +24,29 @@ export function filterTracker(rows:Row[],section:TrackerSection,f:TrackerFilters
     (ignore.status||f.status==="All statuses"||(f.status==="All approvals"?approved(r):f.status==="Ordered"?ordered(r):r[section==="tds"?"tds":"stage"]===f.status))&&
     (section==="tds"||ignore.budget||f.budget==="All budgets"||(f.budget==="Budget missing"?!hasBudget(r):f.budget==="Order value missing"?ordered(r)&&!hasOrderValue(r):comparableOrder(r)&&(f.budget==="With budget & order value"?true:f.budget==="Over budget"?variance(r)<0:variance(r)>=0)))
   );
+}
+
+export function overviewTrackerScope(rows: Row[], section: TrackerSection, filters: TrackerFilters) {
+  const labels = [
+    ...filters.trades,
+    filters.status !== defaultTrackerFilters.status ? filters.status : "",
+    filters.workStage !== defaultTrackerFilters.workStage ? filters.workStage : "",
+    filters.budget !== defaultTrackerFilters.budget ? filters.budget : "",
+  ].filter(Boolean);
+  if (!labels.length) return undefined;
+  const submitted = (row:Row)=>approved(row)||!!row.submitted||["Under review","Revise & resubmit","Rejected"].includes(row.tds);
+  const special = section==="tds" && filters.status==="Submitted, not approved" ? (row:Row)=>submitted(row)&&!approved(row)
+    : section==="tds" && filters.status==="Not submitted" ? (row:Row)=>!submitted(row)
+    : section==="procurement" && filters.status==="Recorded purchase orders" ? (row:Row)=>
+      (row.stage==="PO sent"||row.stage==="Delivered")&&(row.po||row.trackerProcurement?.orderType==="PO")&&hasOrderValue(row)
+    : undefined;
+  const categorize = section === "tds" && OVERVIEW_TDS.includes(filters.status) ? tdsBucket
+    : section === "procurement" && PIPELINE.includes(filters.status) ? pipelineOf : undefined;
+  const filtered = filterTracker(rows, section, filters, {status: Boolean(categorize||special)});
+  return {
+    label: labels.join(" · "),
+    ids: new Set(filtered.filter(row => special ? special(row) : !categorize || categorize(row) === filters.status).map(row => row.id)),
+  };
 }
 
 export function trackerSummary(rows:Row[],section:TrackerSection){

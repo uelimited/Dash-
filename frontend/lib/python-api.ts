@@ -1,6 +1,14 @@
 import { isLocalRequest } from '@/lib/local-request';
 
-export async function forwardToPython(request: Request, route: 'workspace' | 'tds-import') {
+function acceptsGzip(request: Request) {
+  return (request.headers.get('accept-encoding') ?? '').split(',').some(value => {
+    const [encoding, ...parameters] = value.trim().toLowerCase().split(';');
+    const quality = parameters.map(parameter => parameter.trim()).find(parameter => parameter.startsWith('q='));
+    return encoding === 'gzip' && (quality === undefined || Number(quality.slice(2)) > 0);
+  });
+}
+
+export async function forwardToPython(request: Request, route: 'workspace' | 'tds-import' | 'project-documents' | `trackers/${'tds' | 'procurement' | 'drawing' | 'wms'}`) {
   const error = (message: string, status: number) => Response.json({ error: message }, {
     status, headers: { 'Cache-Control': 'private, no-store' },
   });
@@ -12,10 +20,10 @@ export async function forwardToPython(request: Request, route: 'workspace' | 'td
     if (value !== null) headers.set(key, value);
   }
   let body: Uint8Array<ArrayBuffer> | undefined;
-  if (request.method !== 'GET') {
+  if (request.method !== 'GET' && (route !== 'project-documents' || request.method !== 'DELETE')) {
     const reader = request.body?.getReader();
     if (!reader) return error('Missing request body.', 400);
-    const limit = route === 'workspace' ? 20 : 5;
+    const limit = route === 'workspace' ? 20 : route === 'project-documents' ? 10 : 5;
     let size = 0;
     const chunks: Uint8Array[] = [];
     while (true) {
@@ -47,7 +55,15 @@ export async function forwardToPython(request: Request, route: 'workspace' | 'td
       const value = upstream.headers.get(key);
       if (value !== null) responseHeaders.set(key, value);
     }
-    return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
+    let responseBody = upstream.body;
+    if ((route === 'workspace' || route.startsWith('trackers/')) && responseBody && upstream.ok) {
+      responseHeaders.set('Vary', 'Accept-Encoding');
+      if (acceptsGzip(request)) {
+        responseHeaders.set('Content-Encoding', 'gzip');
+        responseBody = responseBody.pipeThrough(new CompressionStream('gzip'));
+      }
+    }
+    return new Response(responseBody, { status: upstream.status, headers: responseHeaders });
   } catch {
     return error('The local Python backend is unavailable. Restart Dash and try again.', 503);
   }

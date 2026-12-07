@@ -2,7 +2,7 @@ import type {Dispatch,SetStateAction} from "react";
 import type {Project,Row} from "@/lib/project";
 import type {TrackerFilters} from "@/lib/tracker";
 import type {RegisterSection} from "@/lib/register-schema";
-export type View="overview"|"focus"|"site-org"|"site-setup"|"site-stock"|"tds"|"procurement"|"costs"|"design"|"monthly"|"site"|"settings"|"sources";
+export type View="overview"|"focus"|"site-org"|"site-setup"|"site-stock"|"tds"|"procurement"|"costs"|"design"|"monthly"|"site"|"settings"|"trackersTds"|"trackersProcurement"|"trackersWms"|"documents";
 export type PageProps={
   p:Project;
   workspaceVersion:number;
@@ -16,4 +16,4 @@ export type PageProps={
   setRegisterFilters:Dispatch<SetStateAction<TrackerFilters>>;
   setDetail:Dispatch<SetStateAction<Row|null>>;
 };
-export const pagePaths:Record<View,string>={overview:"/",focus:"/next-focus","site-org":"/site-org","site-setup":"/site-setup","site-stock":"/site-stock",tds:"/tds",procurement:"/procurement",costs:"/costs",design:"/design",monthly:"/weekly-targets",site:"/site",settings:"/project-details",sources:"/source-files"};
+export const pagePaths:Record<View,string>={overview:"/",focus:"/next-focus","site-org":"/site-org","site-setup":"/site-setup","site-stock":"/site-stock",tds:"/tds/register",procurement:"/procurement/register",costs:"/costs",design:"/design",monthly:"/weekly-targets",site:"/site",settings:"/project-details",trackersTds:"/tds",trackersProcurement:"/procurement",trackersWms:"/wms",documents:"/documents"};

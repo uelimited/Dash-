@@ -4,3 +4,11 @@
 .weekly-selector { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 18px; }
 .weekly-selector label { display: flex; align-items: center; gap: 8px; }
 .weekly-selector span { color: #526982; font-size: 13px; }
+
+.monthly-register .weekly-done { width: 54px; text-align: center; }
+.weekly-done input { width: 17px; height: 17px; accent-color: #006cce; vertical-align: middle; }
+.monthly-register .weekly-completed { background: #f7f9fc; }
+
+.weekly-previous { margin-top: 20px; }
+.weekly-row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.weekly-row-actions .btn { display: inline-flex; align-items: center; gap: 6px; }

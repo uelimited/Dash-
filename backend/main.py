@@ -6,14 +6,20 @@ import logging
 import os
 import re
 import subprocess
+from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Lock, Thread
 from urllib.parse import parse_qs, quote, urlsplit
 
-from database import ROOT, encode, read_workspace, save_workspace, transaction
+from database import ROOT, decode, encode, read_workspace, save_workspace, transaction
+from postgres import postgres_pool, storage_mode
+from project_documents import DocumentError, MAX_DOCUMENT, document_request
 
 XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 MAX_JSON = 20 * 1024 * 1024
 MAX_WORKBOOK = 5 * 1024 * 1024
+_workspace_snapshot = None
+_workspace_snapshot_lock = Lock()
 
 
 class RequestError(Exception):
@@ -36,16 +42,63 @@ def rules(action, **payload):
     return output['result']
 
 
-def workspace_request(method, payload=None):
+def remember_workspace(snapshot):
+    global _workspace_snapshot
+    with _workspace_snapshot_lock:
+        if _workspace_snapshot is None or _workspace_snapshot['version'] <= snapshot['version']:
+            _workspace_snapshot = snapshot
+    return snapshot
+
+
+def read_current_workspace(db, known_version):
+    with _workspace_snapshot_lock:
+        cached = _workspace_snapshot
+    if cached is not None or known_version is not None:
+        current = db.execute('SELECT version FROM dash_workspace WHERE id=1').fetchone()['version']
+        if current == known_version:
+            return None
+        if cached is not None and cached['version'] == current:
+            return cached
+    return remember_workspace(read_workspace(db))
+
+
+def warm_workspace():
+    try:
+        workspace_request('GET')
+    except Exception as error:
+        logging.warning('Dash workspace warmup failed (%s)', getattr(error, 'sqlstate', None) or type(error).__name__)
+
+
+def workspace_request(method, payload=None, known_version=None, initial=False):
+    if method == 'GET' and initial:
+        with _workspace_snapshot_lock:
+            if _workspace_snapshot is not None:
+                return _workspace_snapshot
     with transaction(method != 'GET') as db:
-        state = read_workspace(db)
         if method == 'GET':
-            return state
+            return read_current_workspace(db, known_version)
+        state = read_workspace(db)
         updated = rules('workspace', method=method, input=payload, saved=state)
         save_workspace(db, state['workspace'], updated)
         version = state['version'] + 1
         db.execute('UPDATE dash_workspace SET version=?, initialized=1 WHERE id=1', (version,))
-        return {'workspace': updated, 'version': version, 'initialized': True, 'storage': 'sqlite'}
+        saved = {'workspace': updated, 'version': version, 'initialized': True, 'storage': state['storage']}
+    return remember_workspace(saved)
+
+
+def shivam_tracker_request(kind, project_id, method, payload=None):
+    with transaction(method != 'GET') as db:
+        state = read_current_workspace(db, None) if method == 'GET' else read_workspace(db)
+        result = rules('shivam-tracker', workspace=state['workspace'], kind=kind, projectId=project_id,
+                       method=method, input=payload)
+        if method == 'GET':
+            return result['response']
+        workspace = result['workspace']
+        save_workspace(db, state['workspace'], workspace)
+        version = state['version'] + 1
+        db.execute('UPDATE dash_workspace SET version=? WHERE id=1', (version,))
+        saved = {**state, 'workspace': workspace, 'version': version}
+    return {**result['response'], 'saved': remember_workspace(saved)}
 
 
 def workbook_request(project_id, filename, workbook, version, selection, expected_digest):
@@ -63,7 +116,7 @@ def workbook_request(project_id, filename, workbook, version, selection, expecte
         return {**result, 'digest': digest, 'version': state['version']}
 
     with transaction(True) as db:
-        current = db.execute('SELECT version FROM dash_workspace WHERE id=1').fetchone()[0]
+        current = db.execute('SELECT version FROM dash_workspace WHERE id=1').fetchone()['version']
         if current != version:
             raise RequestError('The workspace changed after your preview. Run the preview again.', 409)
         entry = result['entry']
@@ -72,7 +125,8 @@ def workbook_request(project_id, filename, workbook, version, selection, expecte
         db.execute("INSERT INTO dash_records (project_id,register_name,id,position,record_data) VALUES (?,'tds-import',?,0,?)",
                    (project_id, entry['id'], encode({'entry': entry, 'base64': content})))
         db.execute('UPDATE dash_workspace SET version=? WHERE id=1', (version + 1,))
-        return {'entry': entry, 'saved': {**state, 'workspace': updated, 'version': version + 1}}
+        saved = {**state, 'workspace': updated, 'version': version + 1}
+    return {'entry': entry, 'saved': remember_workspace(saved)}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -128,20 +182,56 @@ class Handler(BaseHTTPRequestHandler):
                     if self.headers.get_content_type() != 'application/json':
                         raise RequestError('Invalid request.', 403)
                     payload = json.loads(self.read_body(MAX_JSON))
-                self.send_json(200, workspace_request(self.command, payload))
+                query = parse_qs(route.query)
+                version = query.get('version', [''])[0]
+                known_version = int(version) if re.fullmatch(r'[0-9]{1,16}', version) else None
+                result = workspace_request(self.command, payload, known_version, initial=query.get('initial') == ['1'])
+                if result is None:
+                    self.send_data(304, b'')
+                else:
+                    self.send_json(200, result)
+            elif route.path == '/api/project-documents' and self.command in ('GET', 'POST', 'DELETE'):
+                self.documents_api(parse_qs(route.query))
+            elif re.fullmatch(r'/api/trackers/(tds|procurement|drawing|wms)', route.path):
+                kind = route.path.rsplit('/', 1)[1]
+                project_id = parse_qs(route.query).get('project', [''])[0]
+                if not project_id or len(project_id) > 191:
+                    raise RequestError('Select a project.')
+                payload = None
+                if self.command != 'GET':
+                    if self.headers.get_content_type() != 'application/json':
+                        raise RequestError('Invalid request.', 403)
+                    payload = json.loads(self.read_body(MAX_JSON))
+                self.send_json(200, shivam_tracker_request(kind, project_id, self.command, payload))
             elif route.path == '/api/tds-import' and self.command in ('GET', 'POST'):
                 self.workbook_api(parse_qs(route.query))
             else:
                 raise RequestError('Not found.', 404)
-        except RequestError as error:
+        except (RequestError, DocumentError) as error:
             self.send_json(error.status, {'error': str(error)})
         except (UnicodeError, json.JSONDecodeError):
             self.send_json(400, {'error': 'The request contains invalid JSON.'})
         except (BrokenPipeError, ConnectionResetError):
             pass
-        except Exception:
-            logging.exception('Dash backend request failed')
+        except Exception as error:
+            logging.error('Dash backend request failed (%s)', getattr(error, 'sqlstate', None) or type(error).__name__)
             self.send_json(503, {'error': 'Project records are temporarily unavailable. Please try again.'})
+
+    def documents_api(self, query):
+        project = query.get('project', [''])[0]
+        document_id = query.get('file', [''])[0]
+        filename = query.get('name', [''])[0]
+        if self.command == 'DELETE' and not document_id:
+            raise RequestError('Select a document to delete.')
+        content = self.read_body(MAX_DOCUMENT) if self.command == 'POST' else None
+        result = document_request(self.command, project, document_id, filename, content,
+                                  query.get('folder', [''])[0], query.get('discipline', [''])[0])
+        if self.command == 'GET' and document_id:
+            entry, data = result
+            self.send_data(200, data, 'application/octet-stream',
+                           {'Content-Disposition': "attachment; filename*=UTF-8''" + quote(entry['name'], safe='')})
+        else:
+            self.send_json(201 if self.command == 'POST' else 200, result)
 
     def workbook_api(self, query):
         project = query.get('project', [''])[0]
@@ -151,16 +241,19 @@ class Handler(BaseHTTPRequestHandler):
             file_id = query.get('file', [''])[0]
             with transaction() as db:
                 if not file_id:
-                    rows = db.execute("""SELECT json_extract(record_data,'$.entry') FROM dash_records
+                    postgres = getattr(db, 'storage', None) == 'supabase'
+                    entry = "record_data::jsonb->'entry'" if postgres else "json_extract(record_data,'$.entry')"
+                    imported = "record_data::jsonb->'entry'->>'importedAt'" if postgres else "json_extract(record_data,'$.entry.importedAt')"
+                    rows = db.execute(f"""SELECT {entry} AS entry FROM dash_records
                         WHERE project_id=? AND register_name='tds-import'
-                        ORDER BY json_extract(record_data,'$.entry.importedAt') DESC,id DESC""", (project,))
-                    result = [json.loads(row[0]) for row in rows]
+                        ORDER BY {imported} DESC,id DESC""", (project,))
+                    result = [decode(row['entry']) for row in rows]
                 else:
                     row = db.execute("SELECT record_data FROM dash_records WHERE project_id=? AND register_name='tds-import' AND id=?",
                                      (project, file_id)).fetchone()
                     if not row:
                         raise RequestError('Workbook not found.', 404)
-                    archive = json.loads(row[0])
+                    archive = decode(row['record_data'])
             if not file_id:
                 self.send_json(200, result)
             else:
@@ -189,7 +282,19 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Local Python backend for Dash')
     parser.add_argument('--port', type=int, default=int(os.environ.get('DASH_BACKEND_PORT', 3300)))
     args = parser.parse_args()
-    with ThreadingHTTPServer(('127.0.0.1', args.port), Handler) as server:
+    with ExitStack() as stack:
+        if storage_mode() == 'supabase':
+            try:
+                stack.enter_context(postgres_pool())
+                with transaction() as db:
+                    if not db.execute('SELECT initialized FROM dash_workspace WHERE id=1').fetchone()['initialized']:
+                        raise RuntimeError('Workspace is not initialized.')
+            except Exception as error:
+                code = getattr(error, 'sqlstate', None) or type(error).__name__
+                raise SystemExit(f'Supabase startup check failed ({code}). Verify the private connection and run the migration first.') from None
+        server = stack.enter_context(ThreadingHTTPServer(('127.0.0.1', args.port), Handler))
+        if storage_mode() == 'supabase':
+            Thread(target=warm_workspace, daemon=True).start()
         print(f'Dash Python API listening on http://127.0.0.1:{server.server_port}', flush=True)
         try:
             server.serve_forever()

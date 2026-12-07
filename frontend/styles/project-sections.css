@@ -77,3 +77,29 @@
   .org-body { grid-template-columns: minmax(0, 1fr); }
   .org-details { border-left: 0; border-top: 1px solid var(--org-line); }
 }
+
+.site-location-body { display: grid; gap: 14px; padding: 0 24px 24px; }
+.site-location-map { position: relative; isolation: isolate; height: clamp(280px, 42vh, 450px); border: 1px solid var(--line); border-radius: 12px; background: #eef2f5; }
+.site-location-map .leaflet-tile-pane { filter: grayscale(1); }
+.site-location-loading { display: grid; place-items: center; color: #53647b; }
+.site-location-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.site-location-card { display: grid; align-content: start; gap: 6px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.site-location-card strong, .site-location-card a { display: flex; align-items: center; gap: 6px; }
+.site-location-card strong svg { color: #2563eb; }
+.site-location-card span, .site-location-status, .site-location-form p { font-size: 13px; color: #53647b; }
+.site-location-card a, .site-location-form a { font-size: 13px; color: #1d4ed8; text-decoration: underline; }
+.site-location-form { display: grid; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.site-location-form label { display: grid; gap: 5px; font-size: 13px; font-weight: 600; }
+.site-location-form input { width: 100%; min-width: 0; padding: 9px; }
+.site-location-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+@media (max-width: 740px) {
+  .site-location-body { padding-inline: 14px; }
+  .site-location-grid { grid-template-columns: 1fr; }
+}
+
+.source-file-notes { min-width: 260px; max-width: 380px; white-space: normal; }
+.project-document-upload { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 0 24px 20px; }
+.project-document-upload label { display: grid; gap: 6px; font-size: 13px; font-weight: 600; }
+.project-document-upload input { max-width: 100%; }
+.project-document-name, .project-document-actions { display: flex; align-items: center; gap: 8px; }
+.project-document-actions .btn { display: inline-flex; align-items: center; gap: 6px; }

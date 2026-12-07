@@ -14,3 +14,4 @@ backend/*.db
 Database/*.sqlite*
 Database/*.db*
 backend/*.sqlite*
+frontend/.dash-*.log

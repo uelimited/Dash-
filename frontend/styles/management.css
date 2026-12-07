@@ -73,3 +73,7 @@
 .database-start small{color:#7b8799;line-height:1.7}
 .database-offline{position:sticky;top:0;z-index:100;background:#fff1dc;color:#7c4a12;padding:12px 24px;font-size:12px;line-height:1.5}
 @media(max-width:650px){.database-start{margin:30px 16px;padding:24px}}
+
+.project-dialog-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+.project-dialog-hint{font-size:11px;color:#8a95a6;margin-top:-8px;line-height:1.5}
+@media(max-width:480px){.project-dialog-row{grid-template-columns:1fr}}

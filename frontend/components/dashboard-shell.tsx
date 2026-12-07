@@ -1,12 +1,14 @@
 "use client";
 import MaterialDetail from "./material-detail";
+import Link from "next/link";
+import {useRouter,useSearchParams} from "next/navigation";
 import { pagePaths, type PageProps } from '@/lib/page-navigation';
 import type { ComponentType } from 'react';
 
 import {workspaceRequest} from "@/lib/local-workspace";
 
 import React, { useEffect, useRef, useState } from "react";
-import { CalendarDays, Compass, LayoutGrid, Files, ShoppingBag, Wallet, Box, Building2, Settings2, ChevronRight, ArrowUpRight, X, Plus, Menu, Check, ArrowLeft, FileSpreadsheet, Link as LinkIcon } from "lucide-react";
+import { CalendarDays, ClipboardCheck, Compass, LayoutGrid, Files, ShoppingBag, Wallet, Box, Building2, Settings2, ChevronRight, ArrowUpRight, X, Plus, Menu, Check, ArrowLeft, Link as LinkIcon } from "lucide-react";
 import { Project, Row, Workspace, ordered, hasBudget, hasOrderValue, variance, money, dateLabel, uid } from "@/lib/project";
 
 import { defaultRow } from "@/lib/fields";
@@ -37,19 +39,21 @@ function validManager(people:Row[],person:Row){
 const navigation = [
   {id:"overview",label:"Overview",icon:LayoutGrid},
   {id:"focus",label:"Next focus",icon:Compass},
-  {id:"tds",label:"TDS",icon:Files},
-  {id:"procurement",label:"Procurement",icon:ShoppingBag},
+  {id:"trackersTds",label:"TDS",icon:Files},
   {id:"design",label:"Design",icon:Box},
+  {id:"trackersWms",label:"WMS",icon:ClipboardCheck},
+  {id:"trackersProcurement",label:"Procurement",icon:ShoppingBag},
   {id:"costs",label:"Costs",icon:Wallet},
   {id:"monthly",label:"Weekly targets",icon:CalendarDays},
   {id:"site",label:"Site",icon:Building2},
 ] as const;
-const titles:Record<PageProps["view"],string>={overview:"Overview",focus:"Next focus","site-org":"Site org","site-setup":"Site setup","site-stock":"Site stock",tds:"Technical submissions",procurement:"Procurement",costs:"Project costs",design:"Design",monthly:"Weekly targets",site:"Site",settings:"Project details",sources:"Source files"};
+const titles:Record<PageProps["view"],string>={overview:"Overview",focus:"Next focus","site-org":"Site org","site-setup":"Site setup","site-stock":"Site stock",tds:"Technical submissions",procurement:"Procurement",costs:"Project costs",design:"Drawing tracker",monthly:"Weekly targets",site:"Site",settings:"Project details",trackersTds:"TDS tracker",trackersProcurement:"Procurement & Delivery tracker",trackersWms:"WMS tracker",documents:"Project documents"};
 
-export default function Dashboard({workspace,setWorkspace,version,projectId,view,ProjectPage}:{workspace:Workspace;setWorkspace:React.Dispatch<React.SetStateAction<Workspace>>;version:React.MutableRefObject<number>;projectId:string;view:PageProps["view"];ProjectPage:ComponentType<PageProps>}){
+export default function Dashboard({workspace,version,projectId,view,ProjectPage}:{workspace:Workspace;version:React.MutableRefObject<number>;projectId:string;view:PageProps["view"];ProjectPage:ComponentType<PageProps>}){
   const canEdit=true;
+  const router=useRouter();
+  const query=useSearchParams();
   const [registerFilters,setRegisterFilters]=useState(()=>{
-    const query=new URLSearchParams(window.location.search);
     const trades=query.getAll("trade").filter(trade=>trade&&trade!=="All trades");
     return {...defaultTrackerFilters,trades,...Object.fromEntries(["status","workStage","budget","search"].flatMap(key=>query.has(key)?[[key,query.get(key)!]]:[]))};
   });
@@ -63,13 +67,23 @@ export default function Dashboard({workspace,setWorkspace,version,projectId,view
   const [mobileNav,setMobileNav]=useState(false);
   const p=workspace.projects.find(project=>project.id===projectId)!;
 
-  const activeNav=view==="site-setup"||view==="site-org"||view==="site-stock"?"site":view;
+  const parentNav: Partial<Record<PageProps["view"], PageProps["view"]>> = {
+    tds: "trackersTds",
+    procurement: "trackersProcurement",
+    "site-setup": "site",
+    "site-org": "site",
+    "site-stock": "site",
+  };
+  const activeNav = parentNav[view] ?? view;
 
   useEffect(()=>{if(message){const timer=setTimeout(()=>setMessage(""),3000);return()=>clearTimeout(timer);}},[message]);
 
   function go(next:PageProps["view"],selectedTrade="All trades",selectedStatus="All statuses",workStage="All work stages",selectedBudget="All budgets"){
     const query=new URLSearchParams({project:projectId,trade:selectedTrade,status:selectedStatus,workStage,budget:selectedBudget});
-    window.location.assign(pagePaths[next]+"?"+query.toString());
+    if (view === "overview" && (next === "trackersTds" || next === "trackersProcurement")) {
+      query.set("scope", "overview");
+    }
+    router.push(pagePaths[next]+"?"+query.toString());
   }
   async function saveProject(next:Project,description:string){
     if(saving)return false;
@@ -80,7 +94,7 @@ export default function Dashboard({workspace,setWorkspace,version,projectId,view
       const response=await workspaceRequest({method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({workspace:nextWorkspace,version:version.current})});
       const result=await response.json() as {version:number;workspace?:Workspace;error?:string};
       if(!response.ok)throw new Error(result.error||"Changes could not be saved.");
-      version.current=result.version;setWorkspace(result.workspace||nextWorkspace);setMessage("Changes saved");return true;
+      setMessage("Changes saved");return true;
     }catch(e:any){setError(e.message);return false;}finally{setSaving(false);}
   }
   async function saveRecord(row:Row){
@@ -123,10 +137,10 @@ export default function Dashboard({workspace,setWorkspace,version,projectId,view
   return <div className={`app project-app ${mobileNav?"nav-open":""}`}>
     <aside className="sidebar">
       <div className="brand"><span className="brand-mark">u</span><span>Project Control</span></div>
-      <a className="back-to-projects" href="/"><ArrowLeft size={15}/>All projects</a>
+      <Link className="back-to-projects" href="/"><ArrowLeft size={15}/>All projects</Link>
       <div className="project-name"><span>{p.name}</span><small>{p.code}{p.location?` · ${p.location}`:p.type!=="Other"?` · ${p.type}`:""}</small></div>
-      <nav>{navigation.map((n,i)=><React.Fragment key={n.id}>{i===5&&<div className="nav-divider"/>}<button aria-current={activeNav===n.id?"page":undefined} className={activeNav===n.id?"selected":""} onClick={()=>go(n.id)}><n.icon size={18} strokeWidth={1.65}/>{n.label}</button></React.Fragment>)}</nav>
-      <div className="sidebar-bottom"><button onClick={()=>go("sources")} aria-current={view==="sources"?"page":undefined} className={view==="sources"?"selected":""}><FileSpreadsheet size={17}/>Source files</button><button onClick={()=>go("settings")} className={view==="settings"?"selected":""}><Settings2 size={17}/>Project details</button><div className="sidebar-foot">Unique Engineers<small>{p.demo?"Sample project":"Private project"}</small></div></div>
+      <nav>{navigation.map(n=><React.Fragment key={n.id}>{n.id==="costs"&&<div className="nav-divider"/>}<button aria-current={activeNav===n.id?"page":undefined} className={activeNav===n.id?"selected":""} onClick={()=>go(n.id)}><n.icon size={18} strokeWidth={1.65}/>{n.label}</button></React.Fragment>)}</nav>
+      <div className="sidebar-bottom"><button onClick={()=>go("documents")}><Files size={17}/>Project documents</button><button onClick={()=>go("settings")} className={view==="settings"?"selected":""}><Settings2 size={17}/>Project details</button><div className="sidebar-foot">Unique Engineers<small>{p.demo?"Sample project":"Private project"}</small></div></div>
     </aside>
     {mobileNav&&<button className="nav-scrim" aria-label="Close navigation" onClick={()=>setMobileNav(false)}/>}
     <div className={`workspace ${view==="overview"?"overview-workspace":view==="costs"?"costs-workspace":view==="tds"||view==="procurement"?"register-workspace":""}`}>
@@ -142,7 +156,7 @@ export default function Dashboard({workspace,setWorkspace,version,projectId,view
       </main>
     </div>
     {canEdit&&drawer&&<RecordEditor key={drawer.kind+drawer.row.id} kind={drawer.kind} row={drawer.row} p={p} isNew={drawer.isNew} saving={saving} onClose={()=>setDrawer(null)} onSave={saveRecord} onDelete={removeRecord}/>}
-    {canEdit&&rowEditor&&<RowEditor key={rowEditor.section+rowEditor.row.id} {...rowEditor} project={p} onClose={()=>setRowEditor(null)} onSaved={(result,isNew,id)=>{setWorkspace(result.workspace);version.current=result.version;setRowEditor(null);if(isNew&&view!=="design")setRegisterFilters({...defaultTrackerFilters,search:id});setMessage(isNew?"Row added":"Changes saved");}}/>}
+    {canEdit&&rowEditor&&<RowEditor key={rowEditor.section+rowEditor.row.id} {...rowEditor} project={p} onClose={()=>setRowEditor(null)} onSaved={(_result,isNew,id)=>{setRowEditor(null);if(isNew&&view!=="design")setRegisterFilters({...defaultTrackerFilters,search:id});setMessage(isNew?"Row added":"Changes saved");}}/>}
     {detail&&<MaterialDetail row={detail} p={p} initialTab={view==="procurement"?"Procurement":"TDS"} onEdit={section=>openRow(section,detail)} onClose={()=>setDetail(null)}/>}
     {error&&drawer&&<div className="save-error" role="alert">{error}</div>}
     {message&&<div className="toast" role="status"><Check size={15}/>{message}</div>}

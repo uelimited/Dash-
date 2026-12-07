@@ -1,12 +1,24 @@
 "use client";
 
+import {useSearchParams} from "next/navigation";
+import {overviewTrackerScope} from "@/lib/tracker";
 import ProjectControl from "@/components/project-control";
-import RegisterDashboard from "@/components/register-dashboard";
+import TdsImport from "@/components/tds-import";
+import TdsTracker from "@/trackers/tds/tds-tracker";
 import type {PageProps} from "@/lib/page-navigation";
-function TdsPage({p,workspaceVersion,registerFilters,setRegisterFilters,setDetail,openRow,go}:PageProps){
-  return <RegisterDashboard section="tds" project={p} workspaceVersion={workspaceVersion} filters={registerFilters} onFilters={setRegisterFilters} onDetail={setDetail} onEdit={row=>openRow("tds",row)} onAdd={()=>openRow("tds")} onSources={()=>go("sources")}/>;
+
+function TrackerPage({p,go,registerFilters}:PageProps) {
+  const fromOverview = useSearchParams().get("scope") === "overview";
+  const overviewScope = fromOverview ? overviewTrackerScope(p.items, "tds", registerFilters) : undefined;
+  return <>
+    <TdsTracker projectId={p.id} overviewScope={overviewScope}/>
+    <div className="tds-import-toolbar">
+      <TdsImport projectId={p.id}/>
+      <button type="button" className="btn" onClick={()=>go("tds")}>Register view</button>
+    </div>
+  </>;
 }
 
 export default function Page() {
-  return <ProjectControl view="tds" ProjectPage={TdsPage}/>;
+  return <ProjectControl view="trackersTds" ProjectPage={TrackerPage} />;
 }
