@@ -9,6 +9,9 @@ import path from 'node:path';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const backendPort=Number(process.env.DASH_BACKEND_PORT || '3300');
 const mode=process.argv[2]==='start'?'start':'dev';
+const onRender = mode === 'start' && process.env.RENDER === 'true';
+const frontendHost = onRender ? '0.0.0.0' : '127.0.0.1';
+const frontendPort = Number(onRender ? process.env.PORT || '10000' : '3000');
 let backend, child;
 
 function exitOf(process) {
@@ -19,7 +22,7 @@ function exitOf(process) {
 }
 const lock=path.join(root,'.dash-dev.lock');
 const token=JSON.stringify({pid:process.pid,started:Date.now()});
-function reachable(host,port=3000){return new Promise(resolve=>{const socket=createConnection({host,port});const finish=value=>{socket.destroy();resolve(value);};socket.setTimeout(500);socket.once('connect',()=>finish(true));socket.once('error',()=>finish(false));socket.once('timeout',()=>finish(false));});}
+function reachable(host,port){return new Promise(resolve=>{const socket=createConnection({host,port});const finish=value=>{socket.destroy();resolve(value);};socket.setTimeout(500);socket.once('connect',()=>finish(true));socket.once('error',()=>finish(false));socket.once('timeout',()=>finish(false));});}
 async function acquire(){
   for(let attempt=0;attempt<2;attempt++){
     try{const file=await open(lock,'wx');await file.writeFile(token);await file.close();return;}
@@ -36,8 +39,13 @@ async function acquire(){
 let owned=false;
 try{
   await acquire();owned=true;
-  if((await Promise.all([reachable('127.0.0.1'),reachable('::1')])).some(Boolean))throw new Error('Port 3000 is already in use. Stop the existing server in its terminal before starting Dash.');
-  if(!Number.isInteger(backendPort)||backendPort<1||backendPort>65535||backendPort===3000)throw new Error('Choose a valid Python backend port.');
+  if (!Number.isInteger(frontendPort) || frontendPort < 1 || frontendPort > 65535) {
+    throw new Error('Choose a valid Dash frontend port.');
+  }
+  if ((await Promise.all([reachable('127.0.0.1', frontendPort), reachable('::1', frontendPort)])).some(Boolean)) {
+    throw new Error('The Dash frontend port is already in use.');
+  }
+  if(!Number.isInteger(backendPort)||backendPort<1||backendPort>65535||backendPort===frontendPort)throw new Error('Choose a valid Python backend port.');
   if(await reachable('127.0.0.1',backendPort))throw new Error(`Dash backend port ${backendPort} is already in use.`);
   const env={...process.env,DASH_BACKEND_PORT:String(backendPort),DASH_NODE_EXECUTABLE:process.execPath};
   backend=spawn(python,[path.join(root,'../backend/main.py'),'--port',String(backendPort)],{cwd:root,env,stdio:'inherit',windowsHide:true});
@@ -53,7 +61,7 @@ try{
     throw new Error('The Python backend did not become ready. Check the database connection and backend logs.');
   };
   await Promise.race([waitForBackend(),backendExit.then(()=>{throw new Error('The Python backend stopped during startup.');})]);
-  child=spawn(process.execPath,[path.join(root,'node_modules/next/dist/bin/next'),mode,'--hostname','127.0.0.1','--port','3000'],{cwd:root,env,stdio:'inherit',windowsHide:true});
+  child=spawn(process.execPath,[path.join(root,'node_modules/next/dist/bin/next'),mode,'--hostname',frontendHost,'--port',String(frontendPort)],{cwd:root,env,stdio:'inherit',windowsHide:true});
   const code=await Promise.race([exitOf(child),backendExit.then(()=>1)]);
   process.exitCode=code;
 }catch(error){console.error(error.message);process.exitCode=1;}
