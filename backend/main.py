@@ -162,15 +162,18 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError('Incomplete request body.')
         return body
 
+    def request_route(self):
+        port = self.server.server_port
+        request_host = self.headers.get('Host')
+        if (request_host not in {f'127.0.0.1:{port}', f'localhost:{port}'}
+                or self.headers.get('Sec-Fetch-Site') == 'cross-site'
+                or self.headers.get('Origin') not in (None, f'http://{request_host}')):
+            raise RequestError('Request origin is not allowed.', 403)
+        return urlsplit(self.path)
+
     def handle_api(self):
         try:
-            host = f'127.0.0.1:{self.server.server_port}'
-            allowed = {host, f'localhost:{self.server.server_port}'}
-            request_host = self.headers.get('Host')
-            if (request_host not in allowed or self.headers.get('Sec-Fetch-Site') == 'cross-site'
-                    or self.headers.get('Origin') not in (None, f'http://{request_host}')):
-                raise RequestError('Request origin is not allowed.', 403)
-            route = urlsplit(self.path)
+            route = self.request_route()
             if route.path == '/health' and self.command == 'GET':
                 self.send_json(200, {'backend': 'python'})
                 return

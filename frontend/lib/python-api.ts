@@ -1,3 +1,4 @@
+import { authorizeHostedRequest, hostedAccessEnabled } from '@/lib/hosted-access';
 import { isLocalRequest } from '@/lib/local-request';
 
 function acceptsGzip(request: Request) {
@@ -12,7 +13,12 @@ export async function forwardToPython(request: Request, route: 'workspace' | 'td
   const error = (message: string, status: number) => Response.json({ error: message }, {
     status, headers: { 'Cache-Control': 'private, no-store' },
   });
-  if (!isLocalRequest(request)) return error('Request origin is not allowed.', 403);
+  if (hostedAccessEnabled()) {
+    const denied = await authorizeHostedRequest(request);
+    if (denied) return denied;
+  } else if (!isLocalRequest(request)) {
+    return error('Request origin is not allowed.', 403);
+  }
 
   const headers = new Headers();
   for (const key of ['content-type', 'x-dash-request', 'x-dash-preview-digest', 'x-dash-preview-version', 'x-dash-preview-selection']) {
@@ -45,10 +51,22 @@ export async function forwardToPython(request: Request, route: 'workspace' | 'td
     }
   }
   const port = process.env.DASH_BACKEND_PORT || '3300';
-  if (!/^\d{1,5}$/.test(port)) return error('Invalid Python backend port.', 503);
+  const backendUrl = process.env.DASH_BACKEND_URL;
+  const backendToken = process.env.DASH_BACKEND_TOKEN;
   try {
-    const upstream = await fetch(`http://127.0.0.1:${port}/api/${route}${new URL(request.url).search}`, {
-      method: request.method, headers, body, cache: 'no-store', signal: AbortSignal.timeout(55_000),
+    let endpoint: URL;
+    if (backendUrl) {
+      endpoint = new URL('/api/index', backendUrl);
+      if (endpoint.protocol !== 'https:' || !backendToken) return error('Hosted Python backend is not configured.', 503);
+      headers.set('Authorization', `Bearer ${backendToken}`);
+      headers.set('X-Dash-Route', `/api/${route}`);
+    } else {
+      if (!/^\d{1,5}$/.test(port)) return error('Invalid Python backend port.', 503);
+      endpoint = new URL(`http://127.0.0.1:${port}/api/${route}`);
+    }
+    endpoint.search = new URL(request.url).search;
+    const upstream = await fetch(endpoint, {
+      method: request.method, headers, body, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(55_000),
     });
     const responseHeaders = new Headers();
     for (const key of ['cache-control', 'content-type', 'content-disposition', 'x-content-type-options']) {
@@ -65,6 +83,6 @@ export async function forwardToPython(request: Request, route: 'workspace' | 'td
     }
     return new Response(responseBody, { status: upstream.status, headers: responseHeaders });
   } catch {
-    return error('The local Python backend is unavailable. Restart Dash and try again.', 503);
+    return error('The Python backend is unavailable.', 503);
   }
 }
