@@ -1,7 +1,7 @@
 import type { NextConfig } from 'next';
 import path from 'node:path';
 const nextConfig: NextConfig = {
-  ...(process.env.VERCEL === '1' ? {} : {
+  ...(process.env.VERCEL === '1' && process.env.DASH_CONTAINER !== '1' ? {} : {
     distDir: process.env.NODE_ENV === 'production' ? '.next-production' : '.next-ue',
   }),
   outputFileTracingRoot: path.resolve(__dirname, '..'),

@@ -1,5 +1,5 @@
 export function hostedAccessEnabled(): boolean {
-  return process.env.RENDER === 'true' || Boolean(process.env.DASH_PUBLIC_ORIGIN);
+  return process.env.DASH_CONTAINER === '1' || process.env.RENDER === 'true' || Boolean(process.env.DASH_PUBLIC_ORIGIN);
 }
 
 export async function authorizeHostedRequest(request: Request): Promise<Response | null> {

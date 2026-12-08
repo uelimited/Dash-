@@ -9,9 +9,9 @@ import path from 'node:path';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const backendPort=Number(process.env.DASH_BACKEND_PORT || '3300');
 const mode=process.argv[2]==='start'?'start':'dev';
-const onRender = mode === 'start' && process.env.RENDER === 'true';
-const frontendHost = onRender ? '0.0.0.0' : '127.0.0.1';
-const frontendPort = Number(onRender ? process.env.PORT || '10000' : '3000');
+const hosted = mode === 'start' && (process.env.RENDER === 'true' || process.env.DASH_CONTAINER === '1');
+const frontendHost = hosted ? '0.0.0.0' : '127.0.0.1';
+const frontendPort = Number(hosted ? process.env.PORT || '10000' : '3000');
 let backend, child;
 
 function exitOf(process) {
