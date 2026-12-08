@@ -19,14 +19,24 @@ export async function authorizeHostedRequest(request: Request): Promise<Response
     return new Response('Dash public URL is invalid.', { status: 503, headers });
   }
 
+  const host = request.headers.get('host');
+  const allowedHosts = [publicUrl.host];
+  if (process.env.DASH_CONTAINER === '1') {
+    for (const vercelHost of [process.env.VERCEL_BRANCH_URL, process.env.VERCEL_URL]) {
+      if (vercelHost && /^[a-z0-9][a-z0-9-]*\.vercel\.app$/i.test(vercelHost)) {
+        allowedHosts.push(vercelHost.toLowerCase());
+      }
+    }
+  }
+  const expectedOrigin = host && allowedHosts.includes(host) ? `https://${host}` : null;
   const requestOrigin = request.headers.get('origin');
   const safeMethod = request.method === 'GET' || request.method === 'HEAD';
   if (
     publicUrl.protocol !== 'https:' ||
-    request.headers.get('host') !== publicUrl.host ||
+    !expectedOrigin ||
     request.headers.get('sec-fetch-site') === 'cross-site' ||
-    (requestOrigin !== null && requestOrigin !== publicUrl.origin) ||
-    (!safeMethod && requestOrigin !== publicUrl.origin)
+    (requestOrigin !== null && requestOrigin !== expectedOrigin) ||
+    (!safeMethod && requestOrigin !== expectedOrigin)
   ) {
     return new Response('Request origin is not allowed.', { status: 403, headers });
   }
