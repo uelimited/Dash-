@@ -20,7 +20,7 @@ export default function ProjectDocuments({projectId,projectName}:{projectId:stri
   const [error,setError]=useState("");
   const [search,setSearch]=useState("");
   const [uploading,setUploading]=useState<{folder?:string}|null>(null);
-  const load=useCallback(()=>fetch(`/api/project-documents?project=${encodeURIComponent(projectId)}`,{cache:"no-store"})
+  const load=useCallback(()=>fetch(`/dash-api/project-documents?project=${encodeURIComponent(projectId)}`,{cache:"no-store"})
     .then(async r=>{const data=await r.json();if(!r.ok)throw new Error(data.error||"Documents could not be loaded.");setCategories(DOCUMENT_CATEGORIES.map(({folder})=>({folder,files:data
       .filter((file:{folder?:string})=>(file.folder||"06 Other Documents")===folder)
       .map((file:{id:string;name:string;size:number;uploadedAt:string;discipline?:string})=>({
@@ -30,7 +30,7 @@ export default function ProjectDocuments({projectId,projectName}:{projectId:stri
   useEffect(()=>{void load();},[load]);
   const q=search.trim().toLowerCase();
   const shown=useMemo(()=>(categories||[]).map(c=>({...c,files:q?c.files.filter(f=>`${f.name} ${f.sub} ${documentLabel(c.folder)}`.toLowerCase().includes(q)):c.files})).filter(c=>!q||c.files.length),[categories,q]);
-  const link=(doc:Doc,download?:boolean)=>`/api/project-documents?project=${encodeURIComponent(projectId)}&file=${encodeURIComponent(doc.path)}${download?"&download=1":""}`;
+  const link=(doc:Doc,download?:boolean)=>`/dash-api/project-documents?project=${encodeURIComponent(projectId)}&file=${encodeURIComponent(doc.path)}${download?"&download=1":""}`;
   async function remove(doc:Doc){
     if(!window.confirm(`Delete “${doc.name}” from this project?`))return;
     try{

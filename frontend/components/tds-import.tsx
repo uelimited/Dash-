@@ -37,7 +37,7 @@ export default function TdsImport({projectId}:{projectId:string}){
         headers["X-Dash-Preview-Digest"]=review.digest;
         headers["X-Dash-Preview-Selection"]=review.rows.map(row=>selected.has(rowKey(row))?"1":"0").join("");
       }
-      const response=await fetch("/api/tds-import?"+params,{method:"POST",headers,body:file});
+      const response=await fetch("/dash-api/tds-import?"+params,{method:"POST",headers,body:file});
       const result=await response.json();
       if(!response.ok){
         if(response.status===409)setPreview(undefined);
@@ -140,7 +140,7 @@ export default function TdsImport({projectId}:{projectId:string}){
 export function TdsImportHistory({projectId}:{projectId:string}){
   const [entries,setEntries]=useState<TdsImportEntry[]>();
   const [error,setError]=useState("");
-  const query="/api/tds-import?project="+encodeURIComponent(projectId);
+  const query="/dash-api/tds-import?project="+encodeURIComponent(projectId);
   useEffect(()=>{
     const controller=new AbortController();
     fetch(query,{cache:"no-store",signal:controller.signal}).then(async response=>{

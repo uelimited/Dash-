@@ -14,7 +14,7 @@ import "../shared/sheet.css";
 import "./procurement-tracker.css";
 
 const send=(projectId:string,method:string,body:unknown)=>request(`${API}?project=${encodeURIComponent(projectId)}`,method,body);
-const API="/api/trackers/procurement";
+const API="/dash-api/trackers/procurement";
 const toInput=(i:ProcItem):ProcItemInput=>{const {id:_i,projectId:_p,position:_o,version:_v,...rest}=i;return structuredClone(rest);};
 const qtyFmt=new Intl.NumberFormat("en-IN",{maximumFractionDigits:3});
 const moneyFmt=new Intl.NumberFormat("en-IN",{maximumFractionDigits:0});

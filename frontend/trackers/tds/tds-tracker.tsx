@@ -13,7 +13,7 @@ import "../shared/sheet.css";
 import "../procurement/procurement-tracker.css";
 
 const send=(projectId:string,method:string,body:unknown)=>request(`${API}?project=${encodeURIComponent(projectId)}`,method,body);
-const API="/api/trackers/tds";
+const API="/dash-api/trackers/tds";
 const statusClass=(s:string|null)=>!s?"none":s==="Approved"?"ok":s==="Approved with Comments"?"okc":s==="Under Review"?"review":"bad";
 const toInput=(i:TdsItem):TdsItemInput=>{const {id:_i,projectId:_p,position:_o,version:_v,...rest}=i;return structuredClone(rest);};
 

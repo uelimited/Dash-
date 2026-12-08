@@ -52,7 +52,7 @@ const revisionColumns = REVISIONS.flatMap((revision): FlatColumn[] => {
 const submittedDate=(v:FlatValues)=>{const n=latestRev(v);return n===null?null:v[`r${n}Submitted`] as string|null;};
 
 export const DRAWING_CONFIG:FlatConfig={
-  api:"/api/trackers/drawing",noun:"drawing",heading:"Drawings",addLabel:"Add drawing",
+  api:"/dash-api/trackers/drawing",noun:"drawing",heading:"Drawings",addLabel:"Add drawing",
   emptyTitle:"No drawings yet",
   fields:DRAWING_FIELDS,blank:emptyDrawing,
   lead:{service:"service",title:"title",serviceLabel:"Service",titleLabel:"Drawing Title"},

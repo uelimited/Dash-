@@ -10,7 +10,7 @@ const chip=(s:string|null)=>s?<span className={`tdt-status ${tone(s)}`}>{s}</spa
 const prioTone:Record<string,string>={P1:"pA",P2:"pB",P3:"pC"};
 
 export const WMS_CONFIG:FlatConfig={
-  api:"/api/trackers/wms",noun:"method statement",heading:"Method statements (WMS)",addLabel:"Add method statement",
+  api:"/dash-api/trackers/wms",noun:"method statement",heading:"Method statements (WMS)",addLabel:"Add method statement",
   emptyTitle:"No method statements yet",
   fields:WMS_FIELDS,blank:emptyWms,
   lead:{service:"discipline",title:"title",serviceLabel:"Discipline",titleLabel:"Method Statement Title"},
