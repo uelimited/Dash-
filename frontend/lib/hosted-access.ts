@@ -31,10 +31,15 @@ export async function authorizeHostedRequest(request: Request): Promise<Response
   const expectedOrigin = host && allowedHosts.includes(host) ? `https://${host}` : null;
   const requestOrigin = request.headers.get('origin');
   const safeMethod = request.method === 'GET' || request.method === 'HEAD';
+  const crossSite = request.headers.get('sec-fetch-site') === 'cross-site';
+  const pageNavigation = request.method === 'GET' && requestOrigin === null &&
+    request.headers.get('sec-fetch-mode') === 'navigate' &&
+    request.headers.get('sec-fetch-dest') === 'document' &&
+    !/^\/(?:api|dash-api)(?:\/|$)/.test(new URL(request.url).pathname);
   if (
     publicUrl.protocol !== 'https:' ||
     !expectedOrigin ||
-    request.headers.get('sec-fetch-site') === 'cross-site' ||
+    (crossSite && !pageNavigation) ||
     (requestOrigin !== null && requestOrigin !== expectedOrigin) ||
     (!safeMethod && requestOrigin !== expectedOrigin)
   ) {
