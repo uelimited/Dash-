@@ -1,0 +1,208 @@
+import { createHash, randomUUID } from 'node:crypto';
+import type { Project, Row, Workspace } from '../project';
+import { inRegister } from '../project';
+import { emptyRegisterRow, RowEditError } from '../row-edits';
+import { emptyItem as emptyTds, latestRevision, latestStatus, newRevision, TdsValidationError, validateItemInput as validateTds, type TdsItem } from '@/trackers/tds/schema';
+import { emptyItem as emptyProcurement, expectedDelivery, newLot, ProcValidationError, stageOf, totalDelivered, validateItemInput as validateProcurement, type ProcItem } from '@/trackers/procurement/schema';
+import { DRAWING_FIELDS, DRAWING_SERVICES, emptyDrawing, latestRev, latestStatus as drawingStatus } from '@/trackers/drawing/schema';
+import { FlatValidationError, validateFlat, type FlatValues } from '@/trackers/shared/flat';
+import { WMS_FIELDS, WMS_DISCIPLINES, emptyWms } from '@/trackers/wms/schema';
+
+const kinds = ['tds', 'procurement', 'drawing', 'wms'] as const;
+type Kind = typeof kinds[number];
+const validKind = (value: unknown): value is Kind => kinds.some(kind => kind === value);
+const services: Record<string, string> = { HVAC: 'HVAC', Electrical: 'ELE', Plumbing: 'PHE', Firefighting: 'FPS', BMS: 'FAVA', ELV: 'FAVA' };
+const trades: Record<string, string> = { HVAC: 'HVAC', ELE: 'Electrical', PHE: 'Plumbing', FPS: 'Firefighting', FAVA: 'BMS', ELV: 'ELV' };
+const tdsStatuses: Record<string, string> = {
+  'Under review': 'Under Review', Approved: 'Approved', 'Approved with comments': 'Approved with Comments',
+  Rejected: 'Rejected', 'Revise & resubmit': 'Rejected',
+};
+const canonicalTds: Record<string, string> = {
+  'Under Review': 'Under review', Approved: 'Approved', 'Approved with Comments': 'Approved with comments',
+  Rejected: 'Rejected', 'Review & Resubmit': 'Revise & resubmit',
+};
+const canonicalStages: Record<string, string> = {
+  'Not Started': 'Not started', 'RFQ Floated': 'RFQ sent', 'Comparison Done': 'In negotiation',
+  'PO / LOI Issued': 'PO sent', 'Indent Received': 'PO sent', 'Under Manufacturing': 'PO sent',
+  'Part Delivered': 'PO sent', 'Fully Delivered': 'Delivered',
+};
+const day = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v)) ? v : null;
+const number = (v: unknown) => v !== '' && v !== null && v !== undefined && Number.isFinite(Number(v)) ? Number(v) : null;
+const documentNo = (row: Row) => String(row.trackerDocumentNo || row.tdsNo || row.id).slice(0, 100);
+
+function identity(project: Project, row: Row, position: number, values: object) {
+  const version = createHash('sha256').update(JSON.stringify(values)).digest().readUInt32BE(0);
+  return { ...values, id: row.id, projectId: project.id, position, version };
+}
+
+function asTds(project: Project, row: Row, position: number): TdsItem {
+  const extra = row.trackerTds ?? {};
+  const revisions: TdsItem['revisions'] = extra.revisions?.length
+    ? extra.revisions.map((rev: TdsItem['revisions'][number]) => ({ ...rev })) : [newRevision(0)];
+  const latest = revisions[revisions.length - 1];
+  latest.targetDate = day(row.submissionDue);
+  latest.submissionDate = day(row.submitted);
+  latest.replyDate = day(row.reply);
+  latest.status = (tdsStatuses[row.tds] ?? null) as TdsItem['revisions'][number]['status'];
+  return identity(project, row, position, {
+    ...emptyTds(), ...extra, service: services[row.trade] ?? extra.service ?? 'FPS', documentNo: documentNo(row),
+    description: row.name, quantity: row.qty == null ? extra.quantity ?? '' : String(row.qty),
+    unit: row.unit || '', tenderMakes: extra.tenderMakes ?? row.trackerTenderMakes ?? '', priority: row.trackerPriority ?? extra.priority ?? null,
+    leadTimeDays: row.trackerLeadTimeDays ?? extra.leadTimeDays ?? null, remarks: row.tdsNotes ?? extra.remarks ?? '', revisions,
+  }) as TdsItem;
+}
+
+function asProcurement(project: Project, row: Row, position: number): ProcItem {
+  const extra = row.trackerProcurement ?? {};
+  const lot = { ...newLot(1), requiredQty: number(row.qty), requiredBy: day(row.required),
+    deliveredQty: number(row.delivered), deliveryDate: row.stage === 'Delivered' ? day(row.delivery) : null };
+  const lots = extra.lots ?? (lot.requiredBy || lot.deliveredQty ? [lot] : []);
+  return identity(project, row, position, {
+    ...emptyProcurement(), ...extra, service: services[row.trade] ?? extra.service ?? 'FPS', documentNo: documentNo(row),
+    description: row.name, boqQty: row.qty == null ? extra.boqQty ?? '' : String(row.qty), unit: row.unit || '',
+    vendor: row.vendor || '', finalMake: row.make || '', tenderMakes: extra.tenderMakes ?? row.trackerTenderMakes ?? '',
+    priority: row.trackerPriority ?? extra.priority ?? null, leadTimeDays: row.trackerLeadTimeDays ?? extra.leadTimeDays ?? null,
+    rfqStatus: extra.rfqStatus ?? (['RFQ sent', 'In negotiation', 'Make final', 'LOI sent', 'PO sent', 'Delivered'].includes(row.stage) ? 'Done' : null),
+    rfqTargetDate: day(row.rfqTarget), poTargetDate: day(row.poTarget), poDate: day(row.orderDate),
+    orderType: row.loi && !row.po ? 'LOI' : row.po ? 'PO' : extra.orderType ?? null,
+    poNo: row.po || row.loi || '', orderValue: number(row.commitment), remarks: row.procurementNotes ?? extra.remarks ?? '',
+    lots, dashStage: row.stage,
+  }) as ProcItem;
+}
+
+function valuesFor(project: Project, row: Row, position: number, kind: Kind) {
+  if (kind === 'tds') return asTds(project, row, position);
+  if (kind === 'procurement') return asProcurement(project, row, position);
+  if (kind === 'wms') {
+    const { id: _id, ...values } = row;
+    return identity(project, row, position, { ...emptyWms(), ...values }) as Record<string, unknown> & { id: string; version: number };
+  }
+  const extra = row.trackerDrawing ?? {};
+  const service = services[row.trade] ?? extra.service;
+  const latest = latestRev(extra) ?? 0;
+  return identity(project, row, position, {
+    ...emptyDrawing(), ...extra, service: (DRAWING_SERVICES as readonly string[]).includes(service) ? service : 'MEP (Coordinated)',
+    title: row.name, ourDrawingNo: row.drawingNo || '', targetSubmission: day(row.due), remarks: row.notes || '',
+    [`r${latest}Submitted`]: day(row.submitted),
+    [`r${latest}Status`]: row.status === 'Revise & resubmit' ? 'Review & Resubmit' :
+      ['Approved', 'Approved with comments', 'Rejected'].includes(row.status) ? tdsStatuses[row.status] : null,
+  }) as Record<string, unknown> & { id: string; version: number };
+}
+
+function applyValues(project: Project, row: Row, kind: Kind, raw: unknown) {
+  if (kind === 'wms') return { id: row.id, ...validateFlat(WMS_FIELDS, raw, 'method statement') };
+  const tradeFor = (service: string) => {
+    const represented = kind === 'drawing'
+      ? services[row.trade] ?? row.trackerDrawing?.service ?? 'MEP (Coordinated)'
+      : services[row.trade] ?? (kind === 'tds' ? row.trackerTds?.service : row.trackerProcurement?.service) ?? 'FPS';
+    if (row.name && represented === service) return row.trade;
+    const trade = trades[service] ?? service;
+    if (!project.trades.includes(trade)) project.trades = [...project.trades, trade];
+    return trade;
+  };
+  if (kind === 'drawing') {
+    const input = validateFlat(DRAWING_FIELDS, raw, 'drawing');
+    const rev = latestRev(input);
+    const status = drawingStatus(input);
+    return { ...row, trackerDrawing: input, name: input.title, trade: tradeFor(String(input.service)), drawingNo: input.ourDrawingNo,
+      due: input.targetSubmission ?? '', submitted: rev === null ? '' : input[`r${rev}Submitted`] ?? '',
+      status: canonicalTds[status] ?? (status === 'Under Review' ? 'Under review' : 'Not started'), notes: input.remarks };
+  }
+  const input = kind === 'tds' ? validateTds(raw) : validateProcurement(raw);
+  const quantity = 'quantity' in input ? input.quantity : input.boqQty;
+  const material = {
+    ...row, name: input.description, trade: tradeFor(input.service), unit: input.unit, qty: number(quantity),
+    trackerDocumentNo: input.documentNo, tdsNo: input.documentNo, trackerTenderMakes: input.tenderMakes,
+    trackerPriority: input.priority, trackerLeadTimeDays: input.leadTimeDays,
+    ...(input.installationPriority ? { group: input.installationPriority.replace(/ Fix$/, ' fix') } : {}),
+  };
+  if ('revisions' in input) {
+    const revision = latestRevision(input);
+    return { ...material, trackerTds: input, tdsNotes: input.remarks, revision: `R${revision?.revision ?? 0}`,
+      tds: revision?.status === (tdsStatuses[row.tds] ?? null) && row.tds ? row.tds : revision?.status ? canonicalTds[revision.status] : revision?.submissionDate ? 'Under review' : 'Not started',
+      submissionDue: revision?.targetDate ?? '', submitted: revision?.submissionDate ?? '', reply: revision?.replyDate ?? '' };
+  }
+  const derived = stageOf(input);
+  const stage = derived === 'Not Started' && !row.trackerProcurement && row.stage && row.stage !== 'Not recorded' ? row.stage
+    : derived === 'Not Started' && input.rfqStatus === 'Done' ? 'RFQ sent'
+    : derived === 'PO / LOI Issued' && input.orderType === 'LOI' ? 'LOI sent' : canonicalStages[derived];
+  const pendingLotDate = input.lots.flatMap(lot => (!lot.deliveryDate && lot.requiredBy) ? [lot.requiredBy] : []).sort()[0];
+  const savedDelivery = expectedDelivery(input);
+  const oldInput = row.trackerProcurement;
+  const keepDelivery = !input.mfgClearanceDate && !(oldInput?.mfgClearanceDate);
+  return { ...material, trackerProcurement: input, procurementNotes: input.remarks, stage, vendor: input.vendor, make: input.finalMake,
+    rfqTarget: input.rfqTargetDate ?? '', poTarget: input.poTargetDate ?? '', orderDate: input.poDate ?? '', commitment: input.orderValue,
+    loi: input.orderType === 'LOI' ? input.poNo : '', po: input.orderType === 'LOI' ? '' : input.poNo,
+    required: pendingLotDate ?? '', delivery: savedDelivery ?? (keepDelivery ? row.delivery ?? '' : ''), delivered: totalDelivered(input) };
+}
+
+export function shivamTracker(workspace: Workspace, kind: unknown, projectId: string, method: string, input: any) {
+  if (!validKind(kind)) throw new RowEditError('Unknown tracker.', 404);
+  const source = workspace.projects.find(project => project.id === projectId);
+  if (!source) throw new RowEditError('Project not found.', 404);
+  const project = { ...source };
+  const material = kind === 'tds' || kind === 'procurement';
+  const register = material ? 'items' : kind === 'drawing' ? 'design' : 'wms';
+  const records = [...(project[register] ?? [])];
+  const relevant = (row: Row) => !material || inRegister(row, kind);
+  const view = (row: Row) => valuesFor(project, row, records.indexOf(row), kind);
+  const summary = { id: project.id, code: project.code, name: project.name };
+  if (method === 'GET') {
+    const items = records.filter(relevant).map(view);
+    const tds = kind === 'procurement' ? Object.fromEntries(records.filter(row => inRegister(row, 'tds')).map((row, i) => {
+      const entry = asTds(project, row, i);
+      return [entry.documentNo, { status: latestStatus(entry), makes: entry.proposedMakes, priority: entry.priority }];
+    })) : undefined;
+    const procurementMakes = kind === 'tds' ? Object.fromEntries(records.filter(row=>row.make).map(row=>[documentNo(row),row.make])) : undefined;
+    return { response: { project: summary, projects: [summary], items, tds, procurementMakes } };
+  }
+  const confirmRow = (change: any) => {
+    const index = records.findIndex(row => relevant(row) && row.id === change?.id);
+    if (index < 0 || view(records[index]).version !== change?.version) throw new RowEditError('This row changed. Reload the tracker and try again.', 409);
+    return index;
+  };
+  const update = (change: any) => {
+    const index = confirmRow(change);
+    const previous = records[index];
+    const updated = applyValues(project, previous, kind, change.item);
+    ensureUnique(updated, previous);
+    records[index] = updated;
+    return view(updated);
+  };
+  function ensureUnique(row: Row, previous?: Row) {
+    const key = (value: Row) => String(kind === 'wms' ? value.documentNo : documentNo(value)).toLowerCase();
+    if (kind === 'drawing' || (previous && key(previous) === key(row))) return;
+    if (records.some(item => item.id !== row.id && key(item) === key(row))) throw new RowEditError('That document number is already in this project.', 409);
+  }
+  let response;
+  try {
+    if (method === 'POST') {
+      if (records.length >= 10000) throw new RowEditError('This register is full.');
+      const id = randomUUID();
+      const row = material ? { ...emptyRegisterRow('tds',id), registerSections: ['tds', 'procurement'] }
+        : kind === 'drawing' ? emptyRegisterRow('design',id) : { id, discipline: WMS_DISCIPLINES[0] };
+      const added = applyValues(project, row, kind, input?.item);
+      ensureUnique(added);
+      records.push(added);
+      response = { item: view(added) };
+    } else if (method === 'PATCH') response = { item: update(input) };
+    else if (method === 'PUT') {
+      if (!Array.isArray(input?.changes) || !input.changes.length || input.changes.length > 500) throw new RowEditError('Select up to 500 changes.');
+      response = { items: input.changes.map(update) };
+    } else if (method === 'DELETE') {
+      const index = confirmRow(input);
+      const row = records[index];
+      const other = kind === 'tds' ? 'procurement' : 'tds';
+      if (material && inRegister(row, other)) records[index] = { ...row, registerSections: [other] };
+      else records.splice(index, 1);
+      response = { ok: true };
+    } else throw new RowEditError('Unsupported tracker operation.', 405);
+  } catch (error) {
+    if (error instanceof TdsValidationError || error instanceof ProcValidationError || error instanceof FlatValidationError) {
+      throw new RowEditError(error.message, error.status);
+    }
+    throw error;
+  }
+  project[register] = records;
+  return { response, workspace: { ...workspace, projects: workspace.projects.map(p => p.id === projectId ? project : p) } };
+}

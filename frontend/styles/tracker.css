@@ -12,3 +12,41 @@
 .tracker-actions{display:flex;align-items:center;gap:14px}.tracker-actions .button{white-space:nowrap;color:#406da6;background:#eff5fc;border:1px solid #deE8f5;padding:8px 11px;border-radius:7px;font-size:11px;display:flex;align-items:center;gap:6px}
 .sheet-material-actions{display:flex;align-items:center;gap:7px}.sheet-material-actions>button:first-child{flex:1;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:5px;text-align:left;white-space:normal;line-height:1.5;font-size:11px;color:#4c607c;font-weight:500}.sheet-material-actions .sheet-edit{flex:none;display:grid;place-items:center;width:27px;height:28px;border:1px solid #e3eaf4;border-radius:5px;color:#7491b6;background:#fff}.sheet-edit:hover{color:#326bb5;background:#edf4ff}.row-edit-caption{font-size:12px;color:#969ca8;line-height:1.7;margin-top:8px}.row-editor .form-grid>label{font-size:12px;color:#6f7785}.row-editor .form-grid input,.row-editor .form-grid select,.row-editor .form-grid textarea{font-size:13px}.row-editor .modal-head h2{line-height:1.3;overflow-wrap:anywhere}.row-editor .editor-tabs button{font-size:12px}.row-editor .editor-footer{flex-shrink:0}.row-save-state{font-size:11px;color:#9299a5}.row-discard{border-top:1px solid #e4e7ed;padding:18px 30px;background:#fbfbfd;font-size:12px;line-height:1.6}.row-discard>div{display:flex;justify-content:flex-end;gap:10px;margin-top:12px}.row-history article{padding:0 0 24px;margin:0 0 24px;border-bottom:1px solid #edf0f4}.row-history article>div{display:flex;justify-content:space-between;gap:12px;align-items:center}.row-history strong{font-size:12px;font-weight:550}.row-history time{font-size:10px;color:#9ba2ad}.row-history article>p{font-size:11px;color:#929aa7;margin-top:7px;line-height:1.7;overflow-wrap:anywhere}.row-history dl{margin-top:15px}.row-history dl>div{padding:9px 0}.row-history dt{font-size:11px;color:#8993a2;margin-bottom:5px}.row-history dd{font-size:12px;display:flex;gap:9px;align-items:baseline;overflow-wrap:anywhere}.row-history dd>*{min-width:0}.row-history dd span{color:#a1a7b1}.row-history dd i{font-style:normal;color:#a1a7b1}.row-history dd b{font-weight:500;color:#556b85}.row-history .empty svg{margin:auto auto 10px}.row-editor .form-error .text-link{display:block;margin-top:12px}.detail-edit{margin-left:auto;font-size:12px;color:#4c7caf;white-space:nowrap}.source-preserved{display:block;font-size:10px;color:#8e7f65;margin-top:5px}.design-edit-label{font-size:11px;color:#95a2b3;margin-right:8px}
 @media(max-width:680px){.tracker-actions .tracker-mode{display:none}.tracker-actions .button{font-size:10px;padding:7px 9px}.row-editor{width:100%;max-width:100%}.row-editor .form-grid{gap:20px 13px}.row-editor .form-grid input,.row-editor .form-grid select,.row-editor .form-grid textarea{font-size:16px}.row-editor .editor-footer,.row-discard{padding:17px 20px}.row-save-state{font-size:10px}.sheet-material-actions{gap:4px}.sheet-material-actions>button:first-child{font-size:10px}.sheet-material-actions>button:first-child svg{display:none}.sheet-material-actions .sheet-edit{width:25px}.row-history article>div{align-items:flex-start;flex-direction:column;gap:5px}.row-editor .modal-head{padding:24px 20px}.row-editor .editor-body{padding:24px 20px}.row-editor .editor-tabs{padding:0 20px}}
+
+.tds-import-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 12px 20px; border-top: 1px solid var(--line); }
+.tds-import-message { color: #285f50; }
+.tds-import-dialog { width: min(880px, calc(100vw - 28px)); max-height: 90dvh; padding: 24px; color: var(--text); background: white; border: 1px solid var(--line); border-radius: 16px; }
+.tds-import-dialog::backdrop { background: #18273b88; }
+.tds-import-dialog > * + * { margin-top: 14px; }
+.tds-import-dialog form { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.tds-import-dialog label { display: grid; gap: 6px; max-width: 100%; min-width: 0; }
+.tds-import-review { max-height: 34vh; overflow: auto; }
+.tds-import-review td { min-width: 90px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tds-import-actions { display: flex; justify-content: flex-end; gap: 10px; }
+
+.tracker-trade-picker { display: flex; align-items: center; gap: 22px; margin: 0 0 20px; }
+.tracker-trade-picker > div:first-child { flex: none; }
+.tracker-trade-picker strong, .tracker-trade-picker small { display: block; }
+.tracker-trade-picker small { color: #65748a; margin-top: 3px; }
+.tracker-trade-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.tracker-trade-options button { display: inline-flex; align-items: center; gap: 7px; padding: 8px 12px; border: 1px solid #dfe5ef; border-radius: 8px; background: #fff; }
+.tracker-trade-options button:hover { border-color: #8bb3ec; }
+.tracker-trade-options button[aria-pressed="true"] { border-color: #8bb3ec; background: #eaf3ff; color: #204f86; }
+.tracker-column-filters { display: grid; gap: 10px; padding: 12px 20px; border-bottom: 1px solid var(--line); }
+.tracker-column-header, .tracker-column-header > div { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.tracker-column-header { justify-content: space-between; }
+.tracker-column-header small { color: #65748a; }
+.tracker-condition { display: grid; grid-template-columns: 3em minmax(0, 1.25fr) minmax(0, .9fr) minmax(0, 1fr) auto; align-items: center; gap: 8px; max-width: 850px; }
+.tracker-condition select, .tracker-condition input { width: 100%; max-width: none; min-width: 0; }
+@media (max-width: 600px) {
+  .tracker-trade-picker { align-items: flex-start; flex-direction: column; gap: 8px; }
+  .tracker-column-filters { padding-inline: 12px; }
+  .tracker-condition { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+  .tracker-condition > span { grid-column: 1/-1; }
+  .tracker-condition > div { grid-column: 1/3; }
+  .tracker-condition > button { grid-column: 3; grid-row: 2; }
+}
+
+.tracker-layout-picker{display:flex;align-items:center;gap:6px;font-size:11px;color:#546883}
+.tracker-layout-picker select{font:inherit;color:#25476d;background:#fff;border:1px solid #dee8f5;border-radius:7px;padding:7px}
+@media(max-width:680px){.tracker-layout-picker{font-size:10px}.tracker-layout-picker select{max-width:120px}.tracker-actions{gap:7px}}

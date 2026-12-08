@@ -1,76 +1,21 @@
 # Dash
 
-## Structure
+Run `npm install --prefix frontend` once, then `npm run dev` with Node.js 22.13+ and Python 3.11+. Open http://127.0.0.1:3000. Use `npm run build` and `npm start` to run the production build locally.
 
-- `frontend/app`: Next.js pages and the thin `/api/workspace` HTTP route.
-- `frontend/components/pages`: one component per page; Overview is home.
-- `frontend/components`: cards, charts, register tables and editors.
-- `frontend/lib`: shared types, validation, calculations and API client.
-- `backend/mysql`: MySQL storage, transaction handling, setup and checks.
-- Other files in `backend`: retained inactive Python/SQLite implementation.
-- `archive`: recovery copies of earlier app files.
+Dash stores projects, registers, productivity and workbook archives in `Database/dash.sqlite`. `DASH_SQLITE_PATH` can point to a different SQLite file. The database is created on first use. An empty database offers the existing setup choices. Run `npm run db:check` after starting the app to check the file. Stop Dash before copying the database for a backup.
 
-## Run locally
+Use **Delete project** from a project card or from **Project details**. Confirmation deletes the project, its registers and archived workbooks together. Productivity entries keep their historical project names.
 
-Start the Windows MySQL80 service, then run `npm run dev` from Dash.
-Open http://localhost:3000. Both development and production scripts bind to
-127.0.0.1: this deployment is local-only. Visitors are read-only; the approved administrator signs in with email OTP.
-Build with `npm run build`; run the built app with `npm start`.
+Dash runs on this computer without sign-in.
 
-For a fresh installation, run `npm install --prefix frontend` and
-`npm install --prefix backend`, then `npm run db:setup`. Enter the MySQL root
-password at the private prompt. The setup creates the `dash` database,
-three prefixed tables and the local `dash_app` account. It grants only SELECT,
-INSERT, UPDATE and DELETE on `dash`; it does not save the root password.
-The generated app password lives in ignored `backend/mysql/.env`.
-Do not commit or share that file. Existing unrelated MySQL tables are untouched.
+- `frontend/app` contains each screen in its route's `page.tsx` and the API routes. Reusable UI lives in `frontend/components`.
+- `backend` runs the Python API and owns all SQLite reads, writes and transactions. The API reuses frontend register rules and Excel parsing for compatibility. `npm run dev` and `npm start` launch both services.
+- `Database` contains the database schemas and the local `dash.sqlite` file.
 
-## Storage and migration
+To move Dash to Supabase, use a server-side Postgres connection string from the Supabase Connect panel. Use the Session pooler on IPv4. Save the full URL as `SUPABASE_DB_URL` in the ignored `backend/.env` file. Keep the SQLite database as the source until the copy has been verified.
 
-The app now reads and saves through MySQL using the `mysql2` driver. No Prisma
-runtime is used. The database is configured on the server, never in browser code.
+1. Install `python -m pip install -r backend/requirements.txt` in the Python environment Dash uses.
+2. Stop Dash and run `npm run supabase:migrate -- --apply`, then `npm run supabase:migrate -- --verify`.
+3. Set `DASH_STORAGE=supabase` in `backend/.env`, start Dash, and run `npm run db:check`.
 
-- `dash_projects`: project identity, display order and JSON metadata.
-- `dash_records`: material, design, history and other register rows. JSON retains
-  every existing field, including revision history, source markers and notes.
-  TDS and procurement share rows with `register_name = 'items'`.
-- `dash_workspace`: initialization state and the shared change version.
-
-The first visit prompts to move the current browser's saved workspace into the
-empty database. Use the same browser and http://localhost:3000 address used for
-editing. The old localStorage copy is preserved, and the import screen can
-download it. If no browser copy exists, the included project registers can be
-used explicitly. Initialization cannot overwrite an already initialized database.
-After import, localStorage is never used as the active store. Deleting projects
-or records does not cause them to be reseeded on reload.
-
-All writes use a database transaction. Field checks prevent stale row edits;
-workspace versions prevent stale whole-project saves/deletes. Saves update the
-current view immediately. Other visible tabs check MySQL every 5 seconds and on
-focus; this is polling, not a WebSocket push connection. Connection errors are
-shown without falling back to browser-only saves.
-
-## Check the connection
-
-Run `npm run db:check`. It verifies the connection and a rolled-back write, then
-prints counts without credentials. After importing records and starting the
-app, `node backend/mysql/integration-check.mjs` tests API saving, conflicts and
-deletion with a temporary project, then removes only its own test project.
-
-In Workbench, refresh Schemas, expand `dash` and inspect its tables. For example:
-
-```sql
-SELECT name, code FROM dash.dash_projects;
-SELECT project_id, register_name, COUNT(*) AS records
-FROM dash.dash_records GROUP BY project_id, register_name;
-```
-
-Use MySQL backup tools for ongoing backups. The retained browser copy is the
-pre-migration snapshot, not a backup of subsequent database edits.
-
-Admin authentication is implemented. Microsoft 365 sender authorization must be completed before real OTP login. See backend/auth/SETUP.md. Keep the default loopback-only server binding until network hosting is configured.
-
-
-## Current access
-
-Admin authentication was removed at the user’s request. All visitors to this local app can add, edit and delete records. MySQL remains the active storage. Login redirects to home and auth endpoints are disabled. Retained backend/auth files and dash_auth_* tables are inactive; previous authentication setup instructions no longer apply. The server remains bound to this computer.
+The migration copies the SQLite tables into the private `dash_live` schema by default and refuses to overwrite existing, different data. Keep the Supabase connection string server-side. The publishable key is only for the connection check.

@@ -11,5 +11,6 @@ backend/__pycache__/
 backend/*.db
 .dash-dev.lock
 
-backend/auth/microsoft-cache.enc
-backend/auth/*.tmp
+Database/*.sqlite*
+Database/*.db*
+backend/*.sqlite*

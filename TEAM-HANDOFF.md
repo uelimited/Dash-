@@ -1,13 +1,13 @@
 # Dash team project
 
-Dash is Unique Engineers’ project tracker: project overview, TDS, procurement, design, site stock and monthly work planning.
+Dash is Unique Engineers' project tracker: overview, TDS, procurement, design,
+site stock, monthly work planning and productivity.
 
-Frontend: Next.js/React in frontend. Backend: Node.js modules in backend, served through Next.js API routes. Database: MySQL. Email sign-in: EmailJS and Better Auth.
+Frontend: Next.js/React in frontend. Backend: a local Python API in `backend`, reached through the Next.js frontend. Database: SQLite (`Database/dash.sqlite`). Authentication and EmailJS are removed;
+local users can view and edit records without signing in.
 
-The administrator can change records. Invited teammates can view only. ChatGPT collaboration permissions do not grant dashboard admin access.
+Keep page components separate. Preserve existing project records, history and
+original due dates. Share source through a private repository; do not share .env
+files, database copies or logs.
 
-Keep page components separate. Preserve existing project records and original due dates. Monthly work can record progress, delay explanations and evidence. Delivery-to-stock automation is future work.
-
-Share source through a private repository; a ChatGPT project does not synchronize local folders. Never upload .env files, database dumps, authentication sessions, logs or the original setup conversation.
-
-Local app: http://localhost:3001 (only works on the machine running it). A hosted URL will be supplied after deployment and access verification.
+Run npm run dev and open http://localhost:3000 on this computer.

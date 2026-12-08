@@ -20,3 +20,46 @@
 .order-budget-summary{padding:22px 25px 0}.order-budget-total{margin-bottom:17px}.order-budget-total>div:first-child{display:flex;align-items:baseline;justify-content:space-between;gap:15px;margin-bottom:9px}.order-budget-total span{font-size:11px;color:#8292a9}.order-budget-total strong{font-size:18px;font-weight:550;letter-spacing:-.4px;color:#4b6386;font-variant-numeric:tabular-nums}.order-budget-track{height:8px;background:#f0f4f9;border-radius:4px;overflow:hidden}.order-budget-track i{display:block;height:100%;border-radius:4px}.order-budget-result{display:flex;align-items:baseline;justify-content:space-between;gap:14px;padding:13px 15px;margin:4px 0 18px;border-radius:7px;background:#f0f8f5;color:#4d8a78}.order-budget-result span{font-size:11px}.order-budget-result strong{font-size:14px;font-weight:550;font-variant-numeric:tabular-nums}.order-budget-result.above{color:#bd735f;background:#fcf3ef}.order-budget-result.equal{color:#748297;background:#f4f6f9}.order-budget-table-wrap{padding:0 25px;overflow:auto}.order-budget-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;table-layout:fixed}.order-budget-table th,.order-budget-table td{padding:10px 7px;border-bottom:1px solid #f0f3f7;background:transparent;white-space:nowrap;text-align:right}.order-budget-table th{font-size:9px;color:#a0aec1;font-weight:500}.order-budget-table td{font-size:10px;color:#7386a0}.order-budget-table th:first-child,.order-budget-table td:first-child{text-align:left;width:24%;padding-left:0}.order-budget-table th:last-child,.order-budget-table td:last-child{padding-right:0;width:28%}.order-budget-table td:first-child button{display:flex;align-items:center;gap:4px;font-size:10px;color:#647a99;white-space:normal;text-align:left}.order-budget-table td:first-child button:hover{color:#3d78c8}.order-budget-table td:first-child svg{color:#b3c2d6;flex:none}.order-budget-table small{font-size:9px;display:inline-block;margin-left:5px;color:inherit;opacity:.8}.order-budget-table .budget-below{color:#5c9b88}.order-budget-table .budget-above{color:#c7816e}.order-budget-table .budget-equal{color:#94a0b0}.order-budget-over-link{display:flex;align-items:center;gap:5px;margin:14px 25px 0;color:#b37c6e;font-size:10px;text-align:left;align-self:flex-start}.order-budget-over-link:hover{color:#985c4e}.order-budget-note{margin-top:auto;padding:16px 25px 20px;font-size:10px;line-height:1.7;color:#97a5b9}.order-budget-note p+p{font-size:9px;color:#aab5c4;margin-top:4px}
 @media(min-width:1600px){.order-budget-table td,.order-budget-table td:first-child button{font-size:11px}.order-budget-table th{font-size:10px}.order-budget-total strong{font-size:20px}.order-budget-result strong{font-size:15px}}
 @media(min-width:901px) and (max-width:1250px){.order-budget-summary{padding-left:20px;padding-right:20px}.order-budget-table-wrap{padding:0 20px}.order-budget-table{min-width:370px}.order-budget-table td,.order-budget-table td:first-child button{font-size:9px}.order-budget-table small{display:block;margin-left:0}.order-budget-result strong{font-size:12px}}
+
+/* Overview built from the trackers (components/tracker-overview.tsx). */
+.visual-overview .metric-grid.tov-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
+.tov-bars .stage-chart-row{grid-template-columns:150px minmax(0,1fr) 26px}
+.tov-state{padding:30px 25px;color:#8a95a6;font-size:12px;flex:1}
+.chart-card.tov-wide{grid-column:1/-1}
+.tov-services{padding:16px 25px 20px;display:flex;flex-direction:column;gap:10px}
+.tov-service-head,.tov-service{display:grid;grid-template-columns:90px minmax(0,1fr) minmax(0,1fr);gap:22px;align-items:center}
+.tov-service-head{font-size:10px;color:#8a95a6;text-transform:uppercase;letter-spacing:.4px}
+.tov-service>b{font-size:12px;color:#344258;font-weight:600}
+.tov-service>button{display:grid;grid-template-columns:minmax(0,1fr) 52px;gap:10px;align-items:center;background:none;border:0;padding:0;cursor:pointer}
+.tov-track{height:8px;border-radius:5px;background:#eef1f6;overflow:hidden;display:block}.tov-track i{display:block;height:100%;border-radius:5px}
+.tov-ratio{font-size:12px;color:#344258;font-weight:600;text-align:right}.tov-ratio em{font-style:normal;color:#9aa4b3;font-weight:500}
+@media(max-width:900px){.visual-overview .metric-grid.tov-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Progress by trade, compact: one line per trade. */
+.trade-compact{padding:14px 25px 0;display:flex;flex-direction:column;gap:2px}
+.trade-compact-head,.trade-compact-row{display:grid;grid-template-columns:110px minmax(0,1fr) minmax(0,1fr);gap:22px;align-items:center}
+.trade-compact-head{font-size:10px;color:#8f9bad;padding:0 0 6px;border-bottom:1px solid #eff1f5}
+.trade-compact-row{min-height:30px;border-bottom:1px solid #f4f6f9}
+.trade-compact-row:last-child{border-bottom:0}
+.trade-compact .trade-name{display:flex;align-items:center;gap:7px;width:auto;font-weight:500;color:#56677f}
+.trade-compact-bar{display:flex;align-items:center;gap:10px;padding:0;width:100%}
+.trade-compact .trade-track{height:7px;background:#eef2f7}
+.trade-compact .trade-ratio{width:38px}
+.trade-compact-bar:hover .trade-ratio{color:#2a5fb4}
+.trade-compact-card .chart-note{padding-top:10px;padding-bottom:14px}
+@media(max-width:680px){.trade-compact{padding-left:20px;padding-right:20px}.trade-compact-head,.trade-compact-row{grid-template-columns:72px minmax(0,1fr) minmax(0,1fr);gap:12px}}
+/* Overview: TDS ring count and approval-to-delivery funnel */
+.approval-ring>div>span.ring-outof{margin-top:6px;font-size:10px;color:#6f7c90;font-weight:550;font-variant-numeric:tabular-nums}
+.funnel-chart{padding:20px 25px 24px;display:flex;flex-direction:column;gap:13px;flex:1}
+.funnel-row{display:grid;grid-template-columns:104px minmax(0,1fr) 34px 34px;gap:12px;align-items:center;font-size:11px;color:#7b8698}
+.funnel-row>span{white-space:nowrap}
+.funnel-track{height:16px;background:#f4f6f9;border-radius:5px;overflow:hidden}.funnel-track i{display:block;height:100%;border-radius:5px;transition:width .4s}
+.funnel-row b{text-align:right;font-weight:600;color:#3e4b60;font-variant-numeric:tabular-nums}
+.funnel-row em{font-style:normal;text-align:right;color:#97a1b0;font-size:10px;font-variant-numeric:tabular-nums}
+@media(max-width:1200px){.funnel-chart{padding-left:20px;padding-right:20px}.funnel-row{grid-template-columns:90px minmax(0,1fr) 28px 30px;gap:9px;font-size:10px}}
+/* Overview ring cards: select a legend row to see its share */
+.ring-card .approval-ring circle{transition:opacity .2s}.ring-card .approval-ring circle.is-dim{opacity:.18}
+.ring-card .approval-legend button{padding-left:6px;padding-right:6px;margin:0 -6px}
+.ring-card .approval-legend button.is-picked{background:#eef4fd;color:#2f63b3;box-shadow:inset 0 0 0 1px #d2e2f9}
+.ring-card .approval-legend button.is-picked b{color:#2f63b3}
+.chart-footer .ring-reset{display:inline;color:#6688b9;font-size:inherit}
+.ring-card .approval-ring>div>span{max-width:64%;text-align:center;line-height:1.3}
