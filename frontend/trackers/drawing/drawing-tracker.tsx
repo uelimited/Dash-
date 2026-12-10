@@ -43,7 +43,7 @@ const revisionColumns = REVISIONS.flatMap((revision): FlatColumn[] => {
   const group = "R" + revision;
   return [
     {group,label:"Submitted Date",cls:"prt-c-date",key:group.toLowerCase()+"Submitted"},
-    {group,label:"Transmittal No.",cls:"prt-c-no tdt-mono",key:group.toLowerCase()+"Transmittal"},
+    {group,label:"Submitted No.",cls:"prt-c-no tdt-mono",key:group.toLowerCase()+"Transmittal"},
     {group,label:"Returned Date",cls:"prt-c-date",key:group.toLowerCase()+"Returned"},
     {group,label:"Status",cls:"tdt-c-status",key:group.toLowerCase()+"Status",
       show:v=>chip(v[group.toLowerCase()+"Status"] as string|null)},
@@ -60,11 +60,11 @@ export const DRAWING_CONFIG:FlatConfig={
   columns:[
     {group:"Drawing",label:"Drawing Type",cls:"prt-c-cmp",key:"drawingType"},
     {group:"Drawing",label:"Area / Floor",cls:"prt-c-fix",key:"area"},
-    {group:"GFC drawing from client",label:"LOD Model",cls:"prt-c-fix",key:"lodModel"},
-    {group:"GFC drawing from client",label:"Ref. Drawing No.",cls:"tdt-c-doc tdt-mono",key:"refDrawingNo"},
-    {group:"GFC drawing from client",label:"Ref. Rev",key:"refRev"},
-    {group:"GFC drawing from client",label:"Received",cls:"prt-c-date",key:"receivedDate"},
-    {group:"GFC drawing from client",label:"Transmittal No. (In)",cls:"prt-c-no tdt-mono",key:"transmittalIn"},
+    {group:"GFC drawing received from client",label:"Drawing Type",cls:"prt-c-fix",key:"lodModel"},
+    {group:"GFC drawing received from client",label:"Ref. Drawing No.",cls:"tdt-c-doc tdt-mono",key:"refDrawingNo"},
+    {group:"GFC drawing received from client",label:"Ref. Rev",key:"refRev"},
+    {group:"GFC drawing received from client",label:"Received",cls:"prt-c-date",key:"receivedDate"},
+    {group:"GFC drawing received from client",label:"Submitted No. (In)",cls:"prt-c-no tdt-mono",key:"transmittalIn"},
     {group:"Convert to LOD",label:"Convert to LOD Model",cls:"prt-c-fix",key:"lodConvert"},
     {group:"Convert to LOD",label:"Submitted Date",cls:"prt-c-date",key:"lodSubmitted"},
     {group:"Convert to LOD",label:"Submission Target Date",cls:"prt-c-date",key:"lodTarget"},

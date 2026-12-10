@@ -1,4 +1,6 @@
 "use client";
+import TrackerExcel from "../shared/tracker-excel";
+import { PROC_FIELDS as EXPORT_FIELDS } from "./schema";
 import type {overviewTrackerScope} from "@/lib/tracker";
 import {useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from "react";
 import {Plus,X,Trash2,Pencil,Check,Truck,ChevronDown,ChevronRight,Link2} from "lucide-react";
@@ -376,6 +378,8 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
           </table>
           {!shown.length&&<div className="tdt-none">{items.length ? "No items match these filters." : "No procurement items yet"}</div>}
         </div>
+        <TrackerExcel name={data.project?.code + " - Procurement tracker"}
+          columns={EXPORT_FIELDS} rows={items}/>
       </section>
     </div>
 

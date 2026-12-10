@@ -7,14 +7,13 @@ import TdsImport from "@/components/tds-import";
 import ProcurementTracker from "@/trackers/procurement/procurement-tracker";
 import type {PageProps} from "@/lib/page-navigation";
 
-function TrackerPage({p,go,registerFilters}:PageProps) {
+function TrackerPage({p,registerFilters}:PageProps) {
   const fromOverview = useSearchParams().get("scope") === "overview";
   const overviewScope = fromOverview ? overviewTrackerScope(p.items, "procurement", registerFilters) : undefined;
   return <>
     <ProcurementTracker projectId={p.id} overviewScope={overviewScope}/>
     <div className="tds-import-toolbar">
       <TdsImport projectId={p.id}/>
-      <button type="button" className="btn" onClick={()=>go("procurement")}>Register view</button>
     </div>
   </>;
 }

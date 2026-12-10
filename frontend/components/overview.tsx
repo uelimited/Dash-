@@ -47,7 +47,8 @@ export default function Overview({project:p,onOpen,extra}:{project:Project,onOpe
   const open=(view:"tds"|"procurement",trade="All trades",status="All statuses",workStage=group==="All materials"?"All work stages":group,budget="All budgets")=>onOpen(view,trade,status,workStage,budget);
   const funnelTop=Math.max(1,a.funnel[0].value);
   const tds=tdsProgress(a.tdsItems);
-  const outstanding=tds.submitted-tds.approved;
+  const rejected=a.tdsItems.filter(row=>row.tds==="Rejected").length;
+  const outstanding=tds.submitted-tds.approved-rejected;
   const procurementTotal=a.procurementItems.length;
   const receipts=a.procurementItems.filter(row=>row.delivered!=null||row.stage==="Delivered");
   const partial=receipts.filter(row=>row.stage!=="Delivered"&&Number(row.delivered)>0).length;
@@ -66,7 +67,7 @@ export default function Overview({project:p,onOpen,extra}:{project:Project,onOpe
 
     <div className="overview-chart-grid ref-project-charts">
       <StatusCard title="TDS progress" subtitle="Submitted and approved, shown separately" total={tds.total} done={tds.approved} progress={tds.submitted} doneLabel="submitted" foot="approved, including comments" openLabel="View submissions"
-        statuses={[{key:"All approvals",label:"Approved",value:tds.approved,color:colors.blue},{key:"Submitted, not approved",label:"Submitted, not approved",value:outstanding,color:colors.amber},{key:"Not submitted",label:"Not submitted",value:tds.total-tds.submitted,color:"#e2e8f0"}]} onOpen={status=>open("tds","All trades",status)}/>
+        statuses={[{key:"All approvals",label:"Approved",value:tds.approved,color:colors.blue},{key:"Submitted, not approved",label:"Submitted, not approved",value:outstanding,color:colors.amber},{key:"Rejected",label:"Rejected",value:rejected,color:"#dc6262"},{key:"Not submitted",label:"Pending",value:tds.total-tds.submitted,color:"#e2e8f0"}]} onOpen={status=>open("tds","All trades",status)}/>
       <Card title="Procurement stages" subtitle="Where each material package stands" action={()=>open("procurement")} className="procurement-card">
         <div className="stage-chart">{a.stages.map((stage,index)=><button className="stage-chart-row" key={stage.name} onClick={()=>open("procurement","All trades",stage.name)} aria-label={`${stage.name}: ${stage.value} packages`}><span>{stage.name}</span><div className="stage-track"><i style={{width:`${stage.value/maxStage*100}%`,background:stageColors[index]}}/></div><b>{stage.value}</b></button>)}</div>
         <div className="chart-footer"><span>Each package appears in one stage</span><button onClick={()=>open("procurement")}>View procurement<ChevronRight size={13}/></button></div>

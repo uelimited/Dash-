@@ -6,7 +6,7 @@ import {daysBetween,emptyFlat,type FlatField,type FlatValues} from "../shared/fl
 export const DRAWING_SERVICES = ["FPS", "PHE", "ELE", "FAVA", "HVAC", "MEP (Coordinated)"] as const;
 export const DRAWING_TYPES = ["Shop Drawing", "Coordinated Services", "Builder's Work (Sleeves & Cut-outs)", "Schematic / Riser", "Panel GA & Wiring", "Calculation / Report", "Reference only (no submission)"] as const;
 export const AREAS = ["GF", "L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8", "L9", "L10", "L11", "L12", "Terrace", "Super Terrace", "Typical Floor", "All Floors", "Shafts", "External", "Fire Pump Room", "PHE Pump Room", "Site"] as const;
-export const LODS = ["LOD 100", "LOD 200", "LOD 300", "LOD 301", "LOD 302", "LOD 350", "LOD 400", "LOD 500"] as const;
+export const LODS = ["2D", "LOD 100", "LOD 200", "LOD 300", "LOD 301", "LOD 302", "LOD 350", "LOD 400", "LOD 500"] as const;
 /** Consultant review codes. */
 export const REVIEW_STATUSES = ["Approved", "Approved with Comments", "Review & Resubmit", "Rejected"] as const;
 export const ASBUILT_STATUSES = ["Submitted", "Approved", "Approved with Comments", "Review & Resubmit"] as const;
@@ -15,10 +15,10 @@ export const REVISIONS = [0, 1, 2, 3] as const;
 export const LATEST_STATUSES = ["Approved", "Approved with Comments", "Review & Resubmit", "Rejected", "Under Review", "Pending", "For Reference"] as const;
 export const REFERENCE_ONLY = "Reference only (no submission)";
 
-const g = { dwg: "Drawing", gfc: "GFC drawing from client", lod: "Convert to LOD", ours: "Our shop drawing", site: "Issue to site", asb: "As-built", rem: "Remarks" };
+const g = { dwg: "Drawing", gfc: "GFC drawing received from client", lod: "Convert to LOD", ours: "Our shop drawing", site: "Issue to site", asb: "As-built", rem: "Remarks" };
 const rev = (n: number): FlatField[] => [
   { key: `r${n}Submitted`, column: `r${n}_submitted`, label: `R${n} Submitted Date`, kind: "date", group: `Submission R${n}` },
-  { key: `r${n}Transmittal`, column: `r${n}_transmittal`, label: `R${n} Transmittal No.`, kind: "text", max: 100, group: `Submission R${n}` },
+  { key: `r${n}Transmittal`, column: `r${n}_transmittal`, label: `R${n} Submitted No.`, kind: "text", max: 100, group: `Submission R${n}` },
   { key: `r${n}Returned`, column: `r${n}_returned`, label: `R${n} Returned Date`, kind: "date", group: `Submission R${n}` },
   { key: `r${n}Status`, column: `r${n}_status`, label: `R${n} Status`, kind: "select", options: REVIEW_STATUSES, group: `Submission R${n}` },
 ];
@@ -28,11 +28,11 @@ export const DRAWING_FIELDS: FlatField[] = [
   { key: "title", column: "title", label: "Drawing Title", kind: "text", max: 300, required: true, group: g.dwg },
   { key: "drawingType", column: "drawing_type", label: "Drawing Type", kind: "select", options: DRAWING_TYPES, required: true, group: g.dwg },
   { key: "area", column: "area", label: "Area / Floor", kind: "select", options: AREAS, group: g.dwg },
-  { key: "lodModel", column: "lod_model", label: "LOD Model", kind: "select", options: LODS, group: g.gfc },
+  { key: "lodModel", column: "lod_model", label: "Drawing Type", kind: "select", options: LODS, group: g.gfc },
   { key: "refDrawingNo", column: "ref_drawing_no", label: "Ref. Drawing No.", kind: "text", max: 150, group: g.gfc },
   { key: "refRev", column: "ref_rev", label: "Ref. Rev", kind: "text", max: 20, group: g.gfc },
   { key: "receivedDate", column: "received_date", label: "Received Date", kind: "date", group: g.gfc },
-  { key: "transmittalIn", column: "transmittal_in", label: "Transmittal No. (In)", kind: "text", max: 100, group: g.gfc },
+  { key: "transmittalIn", column: "transmittal_in", label: "Submitted No. (In)", kind: "text", max: 100, group: g.gfc },
   { key: "lodConvert", column: "lod_convert", label: "Convert to LOD Model", kind: "select", options: LODS, group: g.lod },
   { key: "lodSubmitted", column: "lod_submitted", label: "LOD Submitted Date", kind: "date", group: g.lod },
   { key: "lodTarget", column: "lod_target", label: "LOD Submission Target Date", kind: "date", group: g.lod },

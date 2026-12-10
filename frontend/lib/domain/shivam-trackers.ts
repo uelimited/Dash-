@@ -90,7 +90,7 @@ function valuesFor(project: Project, row: Row, position: number, kind: Kind) {
 }
 
 function applyValues(project: Project, row: Row, kind: Kind, raw: unknown) {
-  if (kind === 'wms') return { id: row.id, ...validateFlat(WMS_FIELDS, raw, 'method statement') };
+  if (kind === 'wms') return { ...row, ...validateFlat(WMS_FIELDS, raw, 'method statement') };
   const tradeFor = (service: string) => {
     const represented = kind === 'drawing'
       ? services[row.trade] ?? row.trackerDrawing?.service ?? 'MEP (Coordinated)'
@@ -154,7 +154,10 @@ export function shivamTracker(workspace: Workspace, kind: unknown, projectId: st
       return [entry.documentNo, { status: latestStatus(entry), makes: entry.proposedMakes, priority: entry.priority }];
     })) : undefined;
     const procurementMakes = kind === 'tds' ? Object.fromEntries(records.filter(row=>row.make).map(row=>[documentNo(row),row.make])) : undefined;
-    return { response: { project: summary, projects: [summary], items, tds, procurementMakes } };
+    const procurementStatuses = kind === 'tds' ? Object.fromEntries(records.filter(row => inRegister(row, 'procurement')).map(row => [
+      documentNo(row).trim().toLowerCase(), row.stage && !['Not started','Not Started','Not recorded'].includes(row.stage) ? row.stage : 'Pending',
+    ])) : undefined;
+    return { response: { project: summary, projects: [summary], items, tds, procurementMakes, procurementStatuses } };
   }
   const confirmRow = (change: any) => {
     const index = records.findIndex(row => relevant(row) && row.id === change?.id);

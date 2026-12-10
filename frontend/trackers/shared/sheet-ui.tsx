@@ -244,10 +244,12 @@ export function Pick({label,value,options,onChange}:{label:string;value:string;o
 export function Popover({anchor,width=280,title,label,compact,onClose,children}:{anchor:DOMRect;width?:number;title?:string;label?:string;compact?:boolean;onClose:()=>void;children:ReactNode}){
   const ref=useRef<HTMLDivElement>(null);
   useEffect(()=>{
+    ref.current?.querySelector<HTMLElement>("input,textarea,select,button")?.focus();
+  },[]);
+  useEffect(()=>{
     const down=(e:PointerEvent)=>{const t=e.target as HTMLElement;if(!ref.current?.contains(t)&&!t.closest?.("[data-pop-trigger]"))onClose();};
     const key=(e:KeyboardEvent)=>{if(e.key==="Escape"){e.stopPropagation();onClose();}};
     document.addEventListener("pointerdown",down,true);document.addEventListener("keydown",key,true);
-    ref.current?.querySelector<HTMLElement>("input,textarea,select,button")?.focus();
     return()=>{document.removeEventListener("pointerdown",down,true);document.removeEventListener("keydown",key,true);};
   },[onClose]);
   const left=Math.max(8,Math.min(anchor.left,window.innerWidth-width-12));

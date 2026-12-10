@@ -1,4 +1,6 @@
 "use client";
+import TrackerExcel from "./tracker-excel";
+import { validateFlat } from "./flat";
 // Sheet page for flat trackers (Drawing, WMS …). Same look and behaviour as the TDS / Procurement sheets:
 // summary chips, filters, grouped columns, click-anywhere cell editing, Save bar and an add / edit drawer.
 import {useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from "react";
@@ -259,6 +261,12 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
           </table>
           {!shown.length&&<div className="tdt-none">{items.length ? "No items match these filters." : config.emptyTitle}</div>}
         </div>
+        <TrackerExcel name={data.project?.code + " - " + config.heading} columns={fields} rows={items}
+          importer={canEdit&&config.api.endsWith("/trackers/wms") ? {
+            parse: row=>validateFlat(fields,row,"method statement"),
+            save: async item=>{await send("POST",{projectId,item});},
+            refresh: load,
+          } : undefined}/>
       </section>
     </div>
 

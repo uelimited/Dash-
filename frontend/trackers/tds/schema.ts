@@ -54,6 +54,7 @@ export type TdsPayload = {
   projects: TdsProject[]; project: TdsProject | null; items: TdsItem[];
   /** Final make chosen in the Procurement tracker, per Document No. */
   procurementMakes?: Record<string, string>;
+  procurementStatuses?: Record<string, string>;
 };
 
 // Editable item fields (everything except id/project/position/version).

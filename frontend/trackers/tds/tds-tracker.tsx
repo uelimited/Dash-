@@ -1,4 +1,5 @@
 "use client";
+import TrackerExcel from "../shared/tracker-excel";
 import type {overviewTrackerScope} from "@/lib/tracker";
 import {useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from "react";
 import {Plus,X,Trash2,Pencil,ChevronDown,ChevronRight,SlidersHorizontal,MessageSquarePlus,Check} from "lucide-react";
@@ -101,12 +102,9 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
   itemsRef.current=items;
   // S. No. is the row's place in the sheet, so it always runs 1, 2, 3 … and closes up after a delete.
   const rows=useMemo(()=>items.map((item,i)=>({item,v:drafts[item.id]??toInput(item),n:i+1})),[items,drafts]);
-  const revisionCount = rows.reduce((count,{v})=>Math.max(count,...v.revisions.map(revision=>revision.revision+1)),3);
-  const revisionNumbers = Array.from({length:revisionCount},(_,index)=>index);
   const columnGroups = [
-    ...SUMMARY_GROUPS,
-    ...revisionNumbers.map(revision=>({name:revisionLabel(revision),span:3})),
-    {name:"Lead time & remarks",span:2},
+    {name:"Material",span:5},{name:"Priority",span:3},
+    {name:"TDS submissions",span:5},{name:"Procurement",span:1},{name:"Remarks",span:1},
   ];
   const asOf=today();
   const isOverdue=(v:TdsItemInput)=>{const r=latestRevision(v);return !!r?.targetDate&&r.targetDate<asOf&&!r.submissionDate&&!r.status;};
@@ -226,18 +224,13 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
               <tr className="prt-cols">
               <th className="tdt-c-sno tdt-sticky">S. No.</th><th className="tdt-c-svc tdt-sticky">Service</th><th className="tdt-c-desc tdt-sticky">Description</th>
               <th className="tdt-c-doc">Document No.</th><th>Quantity</th><th>Unit</th><th className="tdt-c-makes">Tender Makes</th><th className="tdt-c-makes">Proposed Makes</th>
-              <th>Installation Priority</th><th>Priority</th><th className="tdt-c-status">Latest Status</th><th className="tdt-c-dates">Target Date</th><th className="tdt-c-dates">Latest Submission Date</th>
-              <th className="tdt-c-comment">Comment</th>
-              {revisionNumbers.flatMap(revision=>[
-                <th key={revision+"-status"} className="tdt-c-status">{revisionLabel(revision)} Status</th>,
-                <th key={revision+"-reply"} className="tdt-c-dates">Reply Date</th>,
-                <th key={revision+"-comment"} className="tdt-c-comment">Comment</th>,
-              ])}
-              <th>Total Lead Time (Days)</th><th className="tdt-c-comment">Remarks</th>
+              <th>Installation Priority</th><th>Priority</th><th>Lead Time (Days)</th><th className="tdt-c-status">Latest Status</th><th className="tdt-c-dates">Target Date</th><th className="tdt-c-dates">Latest Submission Date</th>
+              <th className="tdt-c-dates">Reply Date</th><th className="tdt-c-comment">Comment</th>
+             <th>PO Status</th><th className="tdt-c-comment">Remarks</th>
             </tr></thead>
             <tbody>
               {sheetPage.visible.map(({item,v,n})=>{
-                const s=latestStatus(v),late=isOverdue(v),comments=withLatest(v).filter(r=>r.comment);
+                const s=latestStatus(v),late=isOverdue(v),comments=[...withLatest(v)].sort((a,b)=>a.revision-b.revision);
                 return <tr key={item.id} className={`${late?"tdt-late":""}${drafts[item.id]?" tdt-row-dirty":""}`}>
                   <td className="tdt-c-sno tdt-sticky"><div className="tdt-sno"><span>{n}</span>{canEdit&&<span className="tdt-row-actions">
                     <button onClick={()=>setEditing({item,input:v})} aria-label={`Edit ${v.documentNo}`} title="Edit"><Pencil size={12}/></button></span>}</div></td>
@@ -252,33 +245,25 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
                   </td>
                   <td>{v.installationPriority??<span className="tdt-zero">—</span>}</td>
                   <td>{v.priority?<span className={`tdt-prio p${v.priority}`}>{v.priority}</span>:<span className="tdt-zero">—</span>}</td>
+                  <td className="tdt-num">{v.leadTimeDays??""}</td>
                   <td className={`tdt-edit${dirtyField(item,v,x=>latestStatus(x))}`}><Drop canEdit={canEdit} props={trigger("status",item,`Set latest status for ${v.documentNo}`)}><Status value={s}/></Drop></td>
-                  {/* Each date cell shows the latest revision's date first; older ones (R0, R1 …) are under "View more". */}
-                  {(["targetDate","submissionDate"] as const).map(key=>{
-                    const list=withLatest(v).filter(r=>r[key]).reverse(),last=list[0]?.revision;
+
+                  {(["targetDate","submissionDate","replyDate"] as const).map(key=>{
+                    const list=[...withLatest(v)].sort((a,b)=>a.revision-b.revision),last=list.at(-1)?.revision;
                     return <td key={key} className={`tdt-c-dates tdt-edit${dirtyField(item,v,x=>x.revisions.map(r=>r[key]))}`}>
                       <div className="tdt-iconcell">
-                        <Clamp title={key==="targetDate"?"Target dates":"Submission dates"} lines={1} fade={false}><RevList list={list.map(r=>({n:r.revision,text:fmtDate(r[key]),old:r.revision!==last,late:key==="targetDate"&&late&&r.revision===last}))}
-                          onPick={(n,el)=>openPop("revInfo",item,el,n)} label={n=>`${revisionLabel(n)} status and dates for ${v.documentNo}`}/></Clamp>
-                        {canEdit&&<DatePick max={key==="targetDate"?undefined:asOf} label={`${key==="targetDate"?"Set target date":"Set submission date"} for ${v.documentNo}`} onPick={date=>mutate(item)(x=>applyDate(x,toInput(item),key,date))}/>}
+                        <RevList list={list.map(r=>({n:r.revision,text:fmtDate(r[key])||"—",old:r.revision!==last,late:key==="targetDate"&&late&&r.revision===last}))}
+                          onPick={(n,el)=>openPop("revInfo",item,el,n)} label={n=>`${revisionLabel(n)} status and dates for ${v.documentNo}`}/>
+                        {canEdit&&key!=="replyDate"&&<DatePick max={key==="targetDate"?undefined:asOf} label={`${key==="targetDate"?"Set target date":"Set submission date"} for ${v.documentNo}`} onPick={date=>mutate(item)(x=>applyDate(x,toInput(item),key,date))}/>}
                       </div></td>;
                   })}
                   <td className={`tdt-c-comment tdt-edit${dirtyField(item,v,x=>x.revisions.map(r=>r.comment))}`}>
                     <div className="tdt-iconcell">
-                      <Clamp title="Comments" lines={2}><RevList list={[...comments].reverse().map(r=>({n:r.revision,text:r.comment}))}
-                        onPick={(n,el)=>openPop("revComment",item,el,n)} label={n=>`${revisionLabel(n)} comment for ${v.documentNo}`}/></Clamp>
+                      <RevList list={comments.map(r=>({n:r.revision,text:r.comment||"—"}))}
+                        onPick={(n,el)=>openPop("revComment",item,el,n)} label={n=>`${revisionLabel(n)} comment for ${v.documentNo}`}/>
                       {canEdit&&<button className="tdt-cellicon" {...trigger("comment",item,`Comments for ${v.documentNo}`)}><MessageSquarePlus size={14}/></button>}
                     </div></td>
-                  {revisionNumbers.flatMap(number=>{
-                    const revision=v.revisions.find(entry=>entry.revision===number);
-                    return [
-                      <td key={number+"-status"} className="tdt-c-status">{revision?.status?<Status value={revision.status}/>:<Blank/>}</td>,
-                      <td key={number+"-reply"} className="tdt-c-dates">{revision?.replyDate?fmtDate(revision.replyDate):<Blank/>}</td>,
-                      <td key={number+"-comment"} className="tdt-c-comment">{revision?.comment
-                        ? <Clamp title={revisionLabel(number)+" comment"} lines={2}>{revision.comment}</Clamp> : <Blank/>}</td>,
-                    ];
-                  })}
-                  <td className="tdt-num">{v.leadTimeDays??""}</td>
+                  <td>{data?.procurementStatuses?.[v.documentNo.trim().toLowerCase()]??"—"}</td>
                   <td className={`tdt-c-comment tdt-edit${dirtyField(item,v,x=>x.remarks)}`}>
                     <div className="tdt-iconcell">
                       <Clamp title="Remarks" lines={2}>{v.remarks?<span className="tdt-pre">{v.remarks}</span>:<span className="tdt-zero">—</span>}</Clamp>
@@ -290,6 +275,11 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
           </table>
           {!shown.length&&<div className="tdt-none">{items.length ? "No submittals match these filters." : "No TDS items yet"}</div>}
         </div>
+        <TrackerExcel name={data.project?.code + " - TDS tracker"}
+          columns={[...TDS_FIELDS,{key:"revisionHistory",label:"Revision history"},{key:"poStatus",label:"PO Status"}]}
+          rows={items.map(item=>({...item,revisionHistory:item.revisions.map(revision=>[
+            revisionLabel(revision.revision),revision.targetDate,revision.submissionDate,revision.replyDate,revision.status,revision.comment,
+          ].filter(Boolean).join(" | ")).join("\n"),poStatus:data.procurementStatuses?.[item.documentNo.trim().toLowerCase()]}))}/>
       </section>
     </div>
 
@@ -333,10 +323,19 @@ function Makes({list}:{list:string[]}){return list.length?<span className="tdt-m
 function ProcMake({make}:{make?:string}){return make?<span className="tdt-linkmake" title="Final make selected in the Procurement tracker">Procurement: <b>{make}</b></span>:null;}
 /** R0, R1 … entries. With onPick, each entry is clickable (shows that revision's details). */
 function RevList({list,onPick,label}:{list:{n:number;text:string;late?:boolean;old?:boolean}[];onPick?:(n:number,el:HTMLElement)=>void;label?:(n:number)=>string}){
-  if(!list.length)return <span className="tdt-zero">—</span>;
-  return <ul className="tdt-revlist">{list.map(r=><li key={r.n} className={`${r.late?"late":""}${r.old?" old":""}`}>
-    {onPick?<button className="tdt-revbtn" data-pop-trigger aria-label={label?.(r.n)} onClick={e=>onPick(r.n,e.currentTarget)}><b>{revisionLabel(r.n)}</b><span>{r.text}</span></button>
-      :<><b>{revisionLabel(r.n)}</b><span>{r.text}</span></>}</li>)}</ul>;
+  const [expanded,setExpanded]=useState(false);
+  const canExpand=list.length>2||list.some(revision=>revision.text.length>90);
+  const visible=expanded?list:list.slice(0,2);
+  return <div className="tdt-clamp-wrap">
+    <ul className="tdt-revlist">{visible.map(r=>{
+      const text=!expanded&&r.text.length>90?r.text.slice(0,90)+"…":r.text;
+      return <li key={r.n} className={r.late?"late":""}>
+        {onPick?<button type="button" className="tdt-revbtn" data-pop-trigger aria-label={label?.(r.n)} onClick={e=>onPick(r.n,e.currentTarget)}><b>{revisionLabel(r.n)}</b><span>{text}</span></button>
+          :<><b>{revisionLabel(r.n)}</b><span>{text}</span></>}
+      </li>;
+    })}</ul>
+    {canExpand&&<button type="button" className="tdt-more" aria-expanded={expanded} onClick={()=>setExpanded(value=>!value)}>{expanded?"View less":"View more"}</button>}
+  </div>;
 }
 function CellPopover({pop,item,value,procMake,mutate,canEdit,onClose}:{pop:Pop;item:TdsItem;value:TdsItemInput;procMake?:string;mutate:Mutate;canEdit:boolean;onClose:()=>void}){
   const latest=latestRevision(value)?.revision??0;
