@@ -253,7 +253,7 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
                     return <td key={key} className={`tdt-c-dates tdt-edit${dirtyField(item,v,x=>x.revisions.map(r=>r[key]))}`}>
                       <div className="tdt-iconcell">
                         <RevList list={list.map(r=>({n:r.revision,text:fmtDate(r[key])||"—",old:r.revision!==last,late:key==="targetDate"&&late&&r.revision===last}))}
-                          onPick={(n,el)=>openPop("revInfo",item,el,n)} label={n=>`${revisionLabel(n)} status and dates for ${v.documentNo}`}/>
+                          onPick={(n,el)=>openPop("revInfo",item,el,n)} label={n=>`${revisionLabel(n)} details for ${v.documentNo}`}/>
                         {canEdit&&key!=="replyDate"&&<DatePick max={key==="targetDate"?undefined:asOf} label={`${key==="targetDate"?"Set target date":"Set submission date"} for ${v.documentNo}`} onPick={date=>mutate(item)(x=>applyDate(x,toInput(item),key,date))}/>}
                       </div></td>;
                   })}
@@ -354,18 +354,35 @@ function CellPopover({pop,item,value,procMake,mutate,canEdit,onClose}:{pop:Pop;i
         <RevisionFooter value={value} mutate={mutate} onClose={onClose}/>
       </Popover>;
     case "revInfo":{
-      const r=value.revisions.find(x=>x.revision===pop.rev);if(!r)return null;
-      return <Popover anchor={pop.anchor} width={260} title={`${revisionLabel(r.revision)} submission`} onClose={onClose}>
-        <dl className="tdt-revinfo">
-          <dt>Status</dt><dd><Status value={r.status}/></dd>
-          <dt>Target date</dt><dd>{fmtDate(r.targetDate)||"—"}</dd>
-          <dt>Submitted</dt><dd>{fmtDate(r.submissionDate)||"—"}</dd>
-          <dt>Reply date</dt><dd>{fmtDate(r.replyDate)||"—"}</dd>
-        </dl>
+      const revision=withLatest(value).find(entry=>entry.revision===pop.rev);
+      if(!revision)return null;
+      const edit=(patch:Partial<TdsRevision>)=>mutate(current=>setRevision(current,revision.revision,patch));
+      const dateFields=[
+        {key:"targetDate",label:"Target date"},
+        {key:"submissionDate",label:"Submission date",max:today()},
+        {key:"replyDate",label:"Reply date",max:today()},
+      ] as const;
+      return <Popover key={revision.revision} anchor={pop.anchor} width={320} title={`${revisionLabel(revision.revision)} submission`} onClose={onClose}>
+        {canEdit?<div className="tdt-pop-rows">
+          <label className="tdt-pop-row"><b>Status</b><select value={revision.status??""} onChange={e=>edit({status:(e.target.value||null) as TdsStatus|null})}>
+            <option value="">{NOT_SUBMITTED}</option>
+            {TDS_STATUSES.map(status=><option key={status} value={status}>{status}</option>)}
+          </select></label>
+          {dateFields.map(field=><label key={field.key} className="tdt-pop-row">
+            <b>{field.label}</b><input type="date" value={revision[field.key]??""} max={"max" in field?field.max:undefined}
+              onChange={e=>edit({[field.key]:e.target.value||null})}/>
+          </label>)}
+          <label className="tdt-pop-row top"><b>Comment</b><textarea rows={3} value={revision.comment}
+            onChange={e=>edit({comment:e.target.value})}/></label>
+        </div>:<dl className="tdt-revinfo">
+          <dt>Status</dt><dd><Status value={revision.status}/></dd>
+          {dateFields.map(field=><div key={field.key} style={{display:"contents"}}><dt>{field.label}</dt><dd>{fmtDate(revision[field.key])||"—"}</dd></div>)}
+        </dl>}
+        <div className="tdt-pop-foot"><span className="tdt-spacer"/><button type="button" className="tdt-secondary small" onClick={onClose}>Done</button></div>
       </Popover>;
     }
     case "revComment":{
-      const r=value.revisions.find(x=>x.revision===pop.rev);if(!r)return null;
+      const r=withLatest(value).find(x=>x.revision===pop.rev);if(!r)return null;
       return <Popover anchor={pop.anchor} width={320} title={`${revisionLabel(r.revision)} comment`} onClose={onClose}>
         {canEdit?<textarea className="tdt-pop-text" rows={4} value={r.comment} onChange={e=>mutate(v=>setRevision(v,r.revision,{comment:e.target.value}))}/>
           :<p className="tdt-more-body">{r.comment}</p>}
