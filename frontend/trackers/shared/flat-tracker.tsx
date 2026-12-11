@@ -112,18 +112,16 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
   const rows=useMemo<Row[]>(()=>items.map((item,i)=>({item,v:drafts[item.id]??toInput(fields,item),n:i+1})),[items,drafts,fields]);
   const statList=config.stats.filter((s):s is Exclude<FlatStat,"gap">=>s!=="gap");
   const activeStat=statList.find(s=>s.label===stat);
-  // skip: filters left out so the charts show every status (and, for the service bars, every service) in scope.
-  const matches=(v:FlatValues,skip:{service?:boolean;status?:boolean}={})=>{
+  const matches=(v:FlatValues)=>{
     const q=search.trim().toLowerCase();
-    return config.picks.every(p=>(skip.service&&p===servicePick)||!picks[p.label]||p.match(v,picks[p.label]))
-      &&(skip.status||!status||(status===ALL_DONE?chart.done(v):chart.statusOf(v)===status))
+    return config.picks.every(p=>!picks[p.label]||p.match(v,picks[p.label]))
+      &&(!status||(status===ALL_DONE?chart.done(v):chart.statusOf(v)===status))
       &&(!activeStat||activeStat.match(v,asOf))
       &&(!q||config.search(v).toLowerCase().includes(q));
   };
   const shown=rows.filter(({v})=>matches(v));
   const sheetPage=useSheetPage(shown,JSON.stringify([search,picks,status]));
-  const scope=rows.map(r=>r.v).filter(v=>matches(v,{status:true}));
-  const acrossServices=rows.map(r=>r.v).filter(v=>matches(v,{service:true,status:true}));
+  const scope=shown.map(row=>row.v);
   const service=servicePick?picks[servicePick.label]??"":"";
   const setService=(v:string)=>servicePick&&setPicks(x=>({...x,[servicePick.label]:v}));
   const flip=(key:string)=>setStatus(s=>s===key?"":key);
@@ -223,7 +221,7 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
       <div className="register-charts">
         <StatusRing title={chart.statusTitle} subtitle={`${scope.length} ${config.noun}s · ${service||"all"}`} statuses={chart.statuses} items={scope} statusOf={chart.statusOf}
           done={chart.done} doneLabel={chart.doneLabel} active={status} onPick={flip} onAll={()=>setStatus("")} allKey={ALL_DONE} foot={chart.doneFoot}/>
-        {servicePick&&<ServiceBars title={chart.serviceTitle} subtitle={`Across all · select a status segment`} services={servicePick.options} statuses={chart.statuses} items={acrossServices}
+        {servicePick&&<ServiceBars title={chart.serviceTitle} subtitle={`Filtered items · select a status segment`} services={servicePick.options} statuses={chart.statuses} items={scope}
           serviceOf={v=>String(v[config.lead.service]??"")} statusOf={chart.statusOf} done={chart.done} doneLabel={chart.doneLabel.replace(/^./,c=>c.toUpperCase())} service={service}
           onService={v=>setService(service===v?"":v)} onSegment={(svc,st)=>{setService(svc);setStatus(st);}} onAll={()=>{setService("");setStatus("");}} foot="Bars follow the other filters and search"/>}
       </div>

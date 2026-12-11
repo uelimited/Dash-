@@ -142,11 +142,10 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
   const rows=useMemo<Row[]>(()=>items.map((item,i)=>({item,v:drafts[item.id]??toInput(item),n:i+1})),[items,drafts]);
   const asOf=today();
   const counts=useMemo(()=>countItems(rows.map(r=>r.v),asOf),[rows,asOf]);
-  // skip: filters left out so the charts show every stage (and, for the service bars, every service) in scope.
-  const matches=(v:ProcItemInput,skip:{service?:boolean;stage?:boolean}={})=>{
+  const matches=(v:ProcItemInput)=>{
     const q=filters.search.trim().toLowerCase();
-    return (skip.service||!filters.service||v.service===filters.service)
-      &&(skip.stage||!filters.stage||stageMatch(v,filters.stage))
+    return (!filters.service||v.service===filters.service)
+      &&(!filters.stage||stageMatch(v,filters.stage))
       &&(!filters.fix||v.installationPriority===filters.fix)
       &&(!filters.poLate||poOverdue(v,asOf))
       &&(!filters.deliveryLate||deliveryOverdue(v,asOf))
@@ -155,8 +154,7 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
   const scopedRows=activeOverviewScope ? rows.filter(row=>activeOverviewScope.ids.has(row.item.id)) : rows;
   const shown=scopedRows.filter(({v})=>matches(v));
   const sheetPage=useSheetPage(shown,JSON.stringify([filters,overviewFilterCleared]));
-  const scope=scopedRows.map(r=>r.v).filter(v=>matches(v,{stage:true}));
-  const acrossServices=scopedRows.map(r=>r.v).filter(v=>matches(v,{service:true,stage:true}));
+  const scope=shown.map(row=>row.v);
   const filtered=!!activeOverviewScope||!same(filters,noFilters);
   const toggle=<K extends keyof Filters>(key:K,value:Filters[K])=>setFilters(f=>({...f,[key]:f[key]===value?noFilters[key]:value}));
 
@@ -320,7 +318,7 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
           </div>
         </StatusRing>
         {/* Bars fill from the left: ordered first, not started last. */}
-        <ServiceBars title="Orders by service" subtitle="Across all services · select a segment" services={PROC_SERVICES} statuses={[...RING].reverse()} items={acrossServices} legend
+        <ServiceBars title="Orders by service" subtitle="Filtered items · select a segment" services={PROC_SERVICES} statuses={[...RING].reverse()} items={scope} legend
           serviceOf={v=>v.service} statusOf={ringKey} done={isOrdered} doneLabel="Ordered" service={filters.service}
           onService={s=>toggle("service",s)} onSegment={(service,stage)=>setFilters(f=>({...f,service,stage}))} onAll={()=>setFilters(f=>({...f,service:"",stage:""}))}
           foot="Ordered = PO / LOI issued or later"/>

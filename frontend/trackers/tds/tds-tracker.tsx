@@ -110,11 +110,10 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
   const isOverdue=(v:TdsItemInput)=>{const r=latestRevision(v);return !!r?.targetDate&&r.targetDate<asOf&&!r.submissionDate&&!r.status;};
   const counts=useMemo(()=>countItems(rows.map(r=>r.v)),[rows]);
   const overdueCount=rows.filter(r=>isOverdue(r.v)).length;
-  // skip: filters left out, so the charts can show every status (and, for the service bars, every service) in scope.
-  const matches=(v:TdsItemInput,skip:{service?:boolean;status?:boolean}={})=>{
+  const matches=(v:TdsItemInput)=>{
     const q=filters.search.trim().toLowerCase();
-    return (skip.service||!filters.service||v.service===filters.service)
-      &&(skip.status||!filters.status||(filters.status===ALL_APPROVALS?isApproved(v):statusKey(v)===filters.status))
+    return (!filters.service||v.service===filters.service)
+      &&(!filters.status||(filters.status===ALL_APPROVALS?isApproved(v):statusKey(v)===filters.status))
       &&(!filters.fix||v.installationPriority===filters.fix)
       &&(!filters.priority||v.priority===filters.priority)
       &&(!filters.overdue||isOverdue(v))
@@ -123,8 +122,7 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
   const scopedRows=activeOverviewScope ? rows.filter(row=>activeOverviewScope.ids.has(row.item.id)) : rows;
   const shown=scopedRows.filter(({v})=>matches(v));
   const sheetPage=useSheetPage(shown,JSON.stringify([filters,overviewFilterCleared]));
-  const scope=scopedRows.map(r=>r.v).filter(v=>matches(v,{status:true}));
-  const acrossServices=scopedRows.map(r=>r.v).filter(v=>matches(v,{service:true,status:true}));
+  const scope=shown.map(row=>row.v);
   const scopeCount=(key:string)=>scope.filter(v=>statusKey(v)===key).length;
   const scopeApproved=scope.filter(isApproved).length;
   const filtered=!!activeOverviewScope||!same(filters,noFilters);
@@ -201,9 +199,9 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
             <div className="approval-legend">{CHART_STATUSES.map(s=>{const count=scopeCount(s.key);return <button key={s.key} className={filters.status===s.key?"chart-filter-active":""} aria-pressed={filters.status===s.key} aria-label={`Filter TDS ${s.label}: ${count}`} onClick={()=>toggle("status",s.key)}><i className="chart-dot" style={{background:s.color}}/><span>{s.label}</span><b>{count}</b><ChevronRight size={12}/></button>;})}</div></div>
           <div className="register-chart-foot"><span><b>{scopeApproved}</b> approved, including comments</span><span>Select a status to filter rows</span></div>
         </section>
-        <section className="chart-card register-trades"><div className="chart-heading"><div><h2>Submissions by service</h2><p>Across all services · select a status segment</p></div><span className="trade-total-label">Approved / total</span></div>
-          <div className="submission-trades">{TDS_SERVICES.map(svc=>{const list=acrossServices.filter(v=>v.service===svc);return <div key={svc} className={`submission-trade ${filters.service===svc?"selected":filters.service?"dimmed":""}`}><button className="submission-trade-name" aria-pressed={filters.service===svc} onClick={()=>setFilters(f=>({...f,service:f.service===svc?"":svc}))}>{svc}</button><div className="submission-stack">{CHART_STATUSES.map(s=>{const count=list.filter(v=>statusKey(v)===s.key).length;return count?<button key={s.key} title={`${svc} · ${s.label}: ${count}`} style={{width:`${count/list.length*100}%`,background:s.color}} aria-label={`${svc}, ${s.label}: ${count} submittals`} onClick={()=>setFilters(f=>({...f,service:svc,status:s.key}))}/>:null;})}</div><span>{list.filter(isApproved).length}<em>/{list.length}</em></span></div>;})}</div>
-          <div className="register-chart-foot"><span>Service bars follow installation priority and search</span><button onClick={()=>setFilters(f=>({...f,service:"",status:""}))}>All services<ChevronRight size={12}/></button></div>
+        <section className="chart-card register-trades"><div className="chart-heading"><div><h2>Submissions by service</h2><p>Filtered items · select a status segment</p></div><span className="trade-total-label">Approved / total</span></div>
+          <div className="submission-trades">{TDS_SERVICES.map(svc=>{const list=scope.filter(v=>v.service===svc);return <div key={svc} className={`submission-trade ${filters.service===svc?"selected":filters.service?"dimmed":""}`}><button className="submission-trade-name" aria-pressed={filters.service===svc} onClick={()=>setFilters(f=>({...f,service:f.service===svc?"":svc}))}>{svc}</button><div className="submission-stack">{CHART_STATUSES.map(s=>{const count=list.filter(v=>statusKey(v)===s.key).length;return count?<button key={s.key} title={`${svc} · ${s.label}: ${count}`} style={{width:`${count/list.length*100}%`,background:s.color}} aria-label={`${svc}, ${s.label}: ${count} submittals`} onClick={()=>setFilters(f=>({...f,service:svc,status:s.key}))}/>:null;})}</div><span>{list.filter(isApproved).length}<em>/{list.length}</em></span></div>;})}</div>
+          <div className="register-chart-foot"><span>Service bars follow the table filters</span><button onClick={()=>setFilters(f=>({...f,service:"",status:""}))}>All services<ChevronRight size={12}/></button></div>
         </section>
       </div>
 
