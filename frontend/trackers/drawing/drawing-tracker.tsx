@@ -1,5 +1,5 @@
 "use client";
-import FlatTracker,{type FlatColumn,type FlatConfig} from "../shared/flat-tracker";
+import FlatTracker,{type FlatConfig} from "../shared/flat-tracker";
 import {fmtDate,today} from "../shared/sheet-ui";
 import type {FlatValues} from "../shared/flat";
 import {chartStatuses} from "../shared/summary";
@@ -39,22 +39,13 @@ const setSheetStatus=(v:FlatValues,s:string|null):FlatValues=>{
   if(s===UNDER_REVIEW&&sentBack(v,n)&&n<LAST_REV)return {...v,[`r${n+1}Submitted`]:today(),[`r${n+1}Status`]:null};
   return {...v,[`r${n}Status`]:status};
 };
-const revisionColumns = REVISIONS.filter(revision => revision >= 3).flatMap((revision): FlatColumn[] => {
-  const group = "R" + revision;
-  return [
-    {group,label:"Submitted Date",cls:"prt-c-date",key:group.toLowerCase()+"Submitted"},
-    {group,label:"Submitted No.",cls:"prt-c-no tdt-mono",key:group.toLowerCase()+"Transmittal"},
-    {group,label:"Returned Date",cls:"prt-c-date",key:group.toLowerCase()+"Returned"},
-    {group,label:"Status",cls:"tdt-c-status",key:group.toLowerCase()+"Status",
-      show:v=>chip(v[group.toLowerCase()+"Status"] as string|null)},
-  ];
-});
 const submittedDate=(v:FlatValues)=>{const n=latestRev(v);return n===null?null:v[`r${n}Submitted`] as string|null;};
 
 export const DRAWING_CONFIG:FlatConfig={
   api:"/dash-api/trackers/drawing",noun:"drawing",heading:"Drawings",addLabel:"Add drawing",
   emptyTitle:"No drawings yet",
   fields:DRAWING_FIELDS,blank:emptyDrawing,
+  groupByService:true,
   lead:{service:"service",title:"title",serviceLabel:"Service",titleLabel:"Drawing Title"},
   docOf:v=>String(v.ourDrawingNo||v.refDrawingNo||v.title||"drawing"),
   columns:[
@@ -77,7 +68,6 @@ export const DRAWING_CONFIG:FlatConfig={
         get:v=>latestStatus(v),set:setSheetStatus}},
     {group:"Our shop drawing",label:"Submission Target Date",cls:"prt-c-date",key:"targetSubmission",
       show:v=><span className={submissionOverdue(v,today())?"prt-late":""}>{fmtDate(v.targetSubmission as string|null)}</span>},
-    ...revisionColumns,
     {group:"Latest status",label:"Latest Rev",calc:v=>{const revision=latestRev(v);return revision===null?null:"R"+revision;}},
     {group:"Latest status",label:"Latest Status",cls:"tdt-c-status",calc:v=>chip(latestStatus(v))},
     {group:"Latest status",label:"Days with Consultant",cls:"tdt-num",calc:(v,asOf)=>daysWithConsultant(v,asOf)},

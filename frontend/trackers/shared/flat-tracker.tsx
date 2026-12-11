@@ -22,6 +22,7 @@ export type FlatConfig={
   api:string; noun:string; heading:string; addLabel:string;
   emptyTitle:string;
   fields:FlatField[]; blank:()=>FlatValues;
+  groupByService?:boolean;
   lead:{service:string;title:string;serviceLabel:string;titleLabel:string};
   columns:FlatColumn[]; stats:FlatStat[]; picks:FlatPick[];
   search:(v:FlatValues)=>string; searchHint:string;
@@ -109,7 +110,14 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
   itemsRef.current=items;
   const asOf=today();
   // S. No. is the row's place in the sheet, so it always runs 1, 2, 3 … with no gaps after a delete.
-  const rows=useMemo<Row[]>(()=>items.map((item,i)=>({item,v:drafts[item.id]??toInput(fields,item),n:i+1})),[items,drafts,fields]);
+  const rows=useMemo<Row[]>(()=>{
+    const ordered=items.map(item=>({item,v:drafts[item.id]??toInput(fields,item)}));
+    if(config.groupByService){
+      const service=config.lead.service;
+      ordered.sort((a,b)=>String(a.v[service]??"").localeCompare(String(b.v[service]??"")));
+    }
+    return ordered.map((row,index)=>({...row,n:index+1}));
+  },[items,drafts,fields,config.groupByService,config.lead.service]);
   const statList=config.stats.filter((s):s is Exclude<FlatStat,"gap">=>s!=="gap");
   const activeStat=statList.find(s=>s.label===stat);
   const matches=(v:FlatValues)=>{
