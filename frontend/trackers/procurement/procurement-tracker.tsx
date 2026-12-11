@@ -253,24 +253,6 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
     {group:"Site indent",label:"Indent Qty",cell:r=>field(r,"indentQty",fmtQty(r.v.indentQty),"tdt-num")},
     {group:"Manufacturing",label:"Clearance Date",cls:"prt-c-date",cell:r=>field(r,"mfgClearanceDate",fmtDate(r.v.mfgClearanceDate),"prt-c-date")},
     {group:"Manufacturing",label:"Expected Delivery",cls:"prt-c-date",cell:r=><td key="exp" className="prt-c-date prt-calc" title="Mfg. clearance date + lead time">{fmtDate(expectedDelivery(r.v))||none}</td>},
-    ...Array.from({length:3},(_,index)=>{
-      const number=index+1;
-      const group=lotLabel(number);
-      const lotFor=(row:Row)=>row.v.lots.find(lot=>lot.lot===number);
-      const lotColumn=(label:string, cls:string, display:(lot:ProcLot)=>ReactNode)=>({
-        group,label,cls,cell:(row:Row)=>{
-          const lot=lotFor(row);
-          return <td key={group+label} className={cls||undefined}>{lot?display(lot)||none:none}</td>;
-        },
-      });
-      return [
-        lotColumn("Req. Qty (Site)","tdt-num",lot=>fmtQty(lot.requiredQty)),
-        lotColumn("Req. By Date","prt-c-date",lot=>fmtDate(lot.requiredBy)),
-        lotColumn("Delivered Qty","tdt-num",lot=>fmtQty(lot.deliveredQty)),
-        lotColumn("Delivery Date","prt-c-date",lot=>fmtDate(lot.deliveryDate)),
-        lotColumn("DC / Invoice No.","prt-c-no tdt-mono",lot=>lot.dcNo),
-      ];
-    }).flat(),
     {group:"Delivery",label:"Lots (site requirement → delivered)",cls:"prt-c-lots",cell:r=>{
       const body=<Lots lots={r.v.lots} asOf={asOf}/>;
       return <td key="lots" className={`prt-c-lots tdt-edit${dirtyCls(r,x=>x.lots)}${canEdit?" tdt-fill":""}`}>{canEdit?<button className="tdt-cellbtn" {...trigger("lots",r.item,`Edit delivery lots for ${r.v.documentNo}`)}><span>{r.v.lots.length?body:<span className="tdt-add">Add lot</span>}</span><Pencil size={12} className="tdt-cell-hint"/></button>:body}</td>;

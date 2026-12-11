@@ -39,7 +39,7 @@ const setSheetStatus=(v:FlatValues,s:string|null):FlatValues=>{
   if(s===UNDER_REVIEW&&sentBack(v,n)&&n<LAST_REV)return {...v,[`r${n+1}Submitted`]:today(),[`r${n+1}Status`]:null};
   return {...v,[`r${n}Status`]:status};
 };
-const revisionColumns = REVISIONS.flatMap((revision): FlatColumn[] => {
+const revisionColumns = REVISIONS.filter(revision => revision >= 3).flatMap((revision): FlatColumn[] => {
   const group = "R" + revision;
   return [
     {group,label:"Submitted Date",cls:"prt-c-date",key:group.toLowerCase()+"Submitted"},
