@@ -210,6 +210,22 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     self.send_json(200, result)
             elif route.path == '/api/employee-directory' and self.command == 'GET':
+                term = parse_qs(route.query).get('q', [''])[0].strip().lower()
+                if term:
+                    if not 2 <= len(term) <= 254 or storage_mode() != 'supabase':
+                        self.send_json(200, {'people': []})
+                        return
+                    with transaction() as db:
+                        rows = db.execute('''
+                            SELECT email, display_name FROM employee_directory
+                            WHERE strpos(lower(display_name), ?) > 0 OR strpos(lower(email), ?) > 0
+                            ORDER BY CASE WHEN lower(email) = ? THEN 0
+                                          WHEN strpos(lower(display_name), ?) = 1 OR strpos(lower(email), ?) = 1 THEN 1
+                                          ELSE 2 END, lower(display_name), email
+                            LIMIT 8
+                        ''', (term,) * 5).fetchall()
+                    self.send_json(200, {'people': [dict(row) for row in rows]})
+                    return
                 email = parse_qs(route.query).get('email', [''])[0].strip().lower()
                 if len(email) > 254 or not re.fullmatch(r'[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}', email):
                     raise RequestError('Enter a valid work email.')

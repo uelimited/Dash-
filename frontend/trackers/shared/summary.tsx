@@ -43,7 +43,7 @@ export function StatusRing<T>({title,subtitle,statuses,items,statusOf,done,doneL
       <div className="approval-legend">{statuses.map(s=>{const n=count(s.key);return <button key={s.key} className={active===s.key?"chart-filter-active":""} aria-pressed={active===s.key} aria-label={`Filter ${s.label}: ${n}`} onClick={()=>onPick(s.key)}><Dot color={s.color}/><span>{s.label}</span><b>{n}</b><ChevronRight size={12}/></button>;})}</div>
     </div>
     {children}
-    <div className="register-chart-foot"><span><b>{doneCount}</b> {foot}</span><span>{hint}</span></div>
+    <div className="register-chart-foot"><span><b>{doneCount} out of {total}</b> {foot}</span><span>{hint}</span></div>
   </section>;
 }
 

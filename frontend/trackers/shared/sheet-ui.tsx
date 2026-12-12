@@ -33,11 +33,25 @@ export const MoreContext=createContext<(anchor:DOMRect,title:string,body:ReactNo
  */
 /** Shows the first `lines` lines; "View more" opens the rest in place (the row grows). fade=false: no fade-out, for one-line lists. */
 export function Clamp({children,title,lines=3,fade=true}:{children:ReactNode;title:string;lines?:number;fade?:boolean}){
-  const ref=useRef<HTMLDivElement>(null),[cut,setCut]=useState(false),[open,setOpen]=useState(false),[full,setFull]=useState(0);
-  useLayoutEffect(()=>{const el=ref.current;if(!el)return;setFull(el.scrollHeight);if(!open)setCut(el.scrollHeight>el.clientHeight+2);});
+  const ref=useRef<HTMLDivElement>(null),[overflow,setOverflow]=useState(false),[open,setOpen]=useState(false),[full,setFull]=useState(0);
+  useLayoutEffect(()=>{
+    const content=ref.current;
+    if(!content)return;
+    const measure=()=>{
+      const height=content.scrollHeight;
+      const lineHeight=parseFloat(getComputedStyle(content).lineHeight);
+      setFull(height);
+      setOverflow(height>lines*lineHeight+2);
+    };
+    measure();
+    const observer=new ResizeObserver(measure);
+    observer.observe(content);
+    return ()=>observer.disconnect();
+  },[lines]);
+  const expanded=open&&overflow;
   return <div className="tdt-clamp-wrap">
-    <div ref={ref} className={`tdt-clamp ${cut&&!open&&fade?"cut":""}`} style={{maxHeight:open?`${full}px`:`${lines*1.5}em`}}>{children}</div>
-    {cut&&<button className="tdt-more" aria-expanded={open} aria-label={`${open?"Show less of":"Show all of"} ${title}`} onClick={e=>{e.stopPropagation();setOpen(o=>!o);}}>{open?"View less":"View more"}</button>}
+    <div className={`tdt-clamp ${overflow&&!expanded&&fade?"cut":""}`} style={{maxHeight:expanded?`${full}px`:`${lines*1.5}em`}}><div ref={ref}>{children}</div></div>
+    {overflow&&<button type="button" className="tdt-more" aria-expanded={expanded} aria-label={`${open?"Show less of":"Show all of"} ${title}`} onClick={e=>{e.stopPropagation();setOpen(o=>!o);}}>{open?"View less":"View more"}</button>}
   </div>;
 }
 

@@ -35,7 +35,7 @@ export type FlatConfig={
   hidden?:string[];
   /** Summary charts above the sheet. The pick named statusPick is replaced by the chart's status filter. */
   chart:{statusTitle:string;serviceTitle:string;statuses:ChartStatus[];statusOf:(v:FlatValues)=>string;
-    done:(v:FlatValues)=>boolean;doneLabel:string;doneFoot:string;statusPick?:string};
+    done:(v:FlatValues)=>boolean;doneLabel:string;doneFoot:string;statusPick?:string;hideEmptyServices?:boolean};
 };
 
 type Pop={key:string;itemId:string;anchor:DOMRect};
@@ -132,6 +132,7 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
   const shown=rows.filter(({v})=>matches(v));
   const sheetPage=useSheetPage(shown,JSON.stringify([search,picks,status]));
   const scope=shown.map(row=>row.v);
+  const servicesInScope=new Set(scope.map(v=>String(v[config.lead.service]??"")));
   const service=servicePick?picks[servicePick.label]??"":"";
   const setService=(v:string)=>servicePick&&setPicks(x=>({...x,[servicePick.label]:v}));
   const flip=(key:string)=>setStatus(s=>s===key?"":key);
@@ -229,9 +230,9 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
       </div>
 
       <div className="register-charts">
-        <StatusRing title={chart.statusTitle} subtitle={`${scope.length} ${config.noun}s · ${service||"all"}`} statuses={chart.statuses} items={scope} statusOf={chart.statusOf}
+        <StatusRing title={chart.statusTitle} subtitle={`${rows.length} ${config.noun}s · all services`} statuses={chart.statuses} items={rows.map(row=>row.v)} statusOf={chart.statusOf}
           done={chart.done} doneLabel={chart.doneLabel} active={status} onPick={flip} onAll={()=>setStatus("")} allKey={ALL_DONE} foot={chart.doneFoot}/>
-        {servicePick&&<ServiceBars title={chart.serviceTitle} subtitle={`Filtered items · select a status segment`} services={serviceOptions} statuses={chart.statuses} items={scope}
+        {servicePick&&<ServiceBars title={chart.serviceTitle} subtitle={`Filtered items · select a status segment`} services={chart.hideEmptyServices?serviceOptions.filter(value=>servicesInScope.has(value)):serviceOptions} statuses={chart.statuses} items={scope}
           serviceOf={v=>String(v[config.lead.service]??"")} statusOf={chart.statusOf} done={chart.done} doneLabel={chart.doneLabel.replace(/^./,c=>c.toUpperCase())} service={service}
           onService={v=>setService(service===v?"":v)} onSegment={(svc,st)=>{setService(svc);setStatus(st);}} onAll={()=>{setService("");setStatus("");}} foot="Bars follow the other filters and search"/>}
       </div>

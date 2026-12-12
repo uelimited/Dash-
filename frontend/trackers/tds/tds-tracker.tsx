@@ -125,8 +125,9 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
   const shown=scopedRows.filter(({v})=>matches(v));
   const sheetPage=useSheetPage(shown,JSON.stringify([filters,overviewFilterCleared]));
   const scope=shown.map(row=>row.v);
-  const scopeCount=(key:string)=>scope.filter(v=>statusKey(v)===key).length;
-  const scopeApproved=scope.filter(isApproved).length;
+  const ringItems=rows.map(row=>row.v);
+  const ringCount=(key:string)=>ringItems.filter(v=>statusKey(v)===key).length;
+  const ringApproved=ringItems.filter(isApproved).length;
   const filtered=!!activeOverviewScope||!same(filters,noFilters);
   const toggle=(key:"status"|"fix"|"priority",value:string)=>setFilters(f=>({...f,[key]:f[key]===value?"":value}));
 
@@ -196,10 +197,10 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
       </div>
 
       <div className="register-charts">
-        <section className="chart-card register-approval"><div className="chart-heading"><div><h2>Approval status</h2><p>{scope.length} submittals · {filters.service||"all services"}</p></div><button className={`chart-filter-reset ${!filters.status?"active":""}`} onClick={()=>setFilters(f=>({...f,status:""}))}>All statuses</button></div>
-          <div className="approval-layout"><button className="approval-ring ring-filter" aria-label={`Filter all approvals: ${scopeApproved} of ${scope.length}`} aria-pressed={filters.status===ALL_APPROVALS} onClick={()=>toggle("status",ALL_APPROVALS)}><svg viewBox="0 0 180 180" aria-hidden="true"><circle cx="90" cy="90" r="70" fill="none" stroke="#f0f3f7" strokeWidth="17"/>{(()=>{let offset=0;return CHART_STATUSES.map(s=>{const count=scopeCount(s.key),length=scope.length?count/scope.length*100:0,start=offset;offset+=length;return length>0?<circle key={s.key} cx="90" cy="90" r="70" fill="none" stroke={s.color} strokeWidth="17" pathLength="100" strokeDasharray={`${Math.max(0,length-(length===100?0:.8))} 100`} strokeDashoffset={-start} transform="rotate(-90 90 90)"><title>{`${s.label}: ${count} of ${scope.length}`}</title></circle>:null;});})()}</svg><span className="ring-label"><strong>{scope.length?`${pct(scopeApproved,scope.length)}%`:"—"}</strong><span>approved</span></span></button>
-            <div className="approval-legend">{CHART_STATUSES.map(s=>{const count=scopeCount(s.key);return <button key={s.key} className={filters.status===s.key?"chart-filter-active":""} aria-pressed={filters.status===s.key} aria-label={`Filter TDS ${s.label}: ${count}`} onClick={()=>toggle("status",s.key)}><i className="chart-dot" style={{background:s.color}}/><span>{s.label}</span><b>{count}</b><ChevronRight size={12}/></button>;})}</div></div>
-          <div className="register-chart-foot"><span><b>{scopeApproved}</b> approved, including comments</span><span>Select a status to filter rows</span></div>
+        <section className="chart-card register-approval"><div className="chart-heading"><div><h2>Approval status</h2><p>{ringItems.length} submittals · all services</p></div><button className={`chart-filter-reset ${!filters.status?"active":""}`} onClick={()=>setFilters(f=>({...f,status:""}))}>All statuses</button></div>
+          <div className="approval-layout"><button className="approval-ring ring-filter" aria-label={`Filter all approvals: ${ringApproved} of ${ringItems.length}`} aria-pressed={filters.status===ALL_APPROVALS} onClick={()=>toggle("status",ALL_APPROVALS)}><svg viewBox="0 0 180 180" aria-hidden="true"><circle cx="90" cy="90" r="70" fill="none" stroke="#f0f3f7" strokeWidth="17"/>{(()=>{let offset=0;return CHART_STATUSES.map(s=>{const count=ringCount(s.key),length=ringItems.length?count/ringItems.length*100:0,start=offset;offset+=length;return length>0?<circle key={s.key} cx="90" cy="90" r="70" fill="none" stroke={s.color} strokeWidth="17" pathLength="100" strokeDasharray={`${Math.max(0,length-(length===100?0:.8))} 100`} strokeDashoffset={-start} transform="rotate(-90 90 90)"><title>{`${s.label}: ${count} of ${ringItems.length}`}</title></circle>:null;});})()}</svg><span className="ring-label"><strong>{ringItems.length?`${pct(ringApproved,ringItems.length)}%`:"—"}</strong><span>approved</span></span></button>
+            <div className="approval-legend">{CHART_STATUSES.map(s=>{const count=ringCount(s.key);return <button key={s.key} className={filters.status===s.key?"chart-filter-active":""} aria-pressed={filters.status===s.key} aria-label={`Filter TDS ${s.label}: ${count}`} onClick={()=>toggle("status",s.key)}><i className="chart-dot" style={{background:s.color}}/><span>{s.label}</span><b>{count}</b><ChevronRight size={12}/></button>;})}</div></div>
+          <div className="register-chart-foot"><span><b>{ringApproved} out of {ringItems.length}</b> approved, including comments</span><span>Select a status to filter rows</span></div>
         </section>
         <section className="chart-card register-trades"><div className="chart-heading"><div><h2>Submissions by service</h2><p>Filtered items · select a status segment</p></div><span className="trade-total-label">Approved / total</span></div>
           <div className="submission-trades">{serviceOptions.map(svc=>{const list=scope.filter(v=>v.service===svc);return <div key={svc} className={`submission-trade ${filters.service===svc?"selected":filters.service?"dimmed":""}`}><button className="submission-trade-name" aria-pressed={filters.service===svc} onClick={()=>setFilters(f=>({...f,service:f.service===svc?"":svc}))}>{svc}</button><div className="submission-stack">{CHART_STATUSES.map(s=>{const count=list.filter(v=>statusKey(v)===s.key).length;return count?<button key={s.key} title={`${svc} · ${s.label}: ${count}`} style={{width:`${count/list.length*100}%`,background:s.color}} aria-label={`${svc}, ${s.label}: ${count} submittals`} onClick={()=>setFilters(f=>({...f,service:svc,status:s.key}))}/>:null;})}</div><span>{list.filter(isApproved).length}<em>/{list.length}</em></span></div>;})}</div>
@@ -241,13 +242,11 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
                   <td className="tdt-c-makes tdt-pre"><Clamp title="Tender makes" lines={2}>{v.tenderMakes}</Clamp></td>
                   <td className={`tdt-c-makes tdt-edit${dirtyField(item,v,x=>x.proposedMakes)}`}>
                     {canEdit?<button className="tdt-cellbtn" {...trigger("makes",item,`Choose proposed makes for ${v.documentNo}`)}><Makes list={v.proposedMakes}/></button>:<Makes list={v.proposedMakes}/>}
-                    <ProcMake make={data?.procurementMakes?.[v.documentNo]}/>
                   </td>
                   <td>{v.installationPriority??<span className="tdt-zero">—</span>}</td>
                   <td>{v.priority?<span className={`tdt-prio p${v.priority}`}>{v.priority}</span>:<span className="tdt-zero">—</span>}</td>
                   <td className="tdt-num">{v.leadTimeDays??""}</td>
                   <td className={`tdt-edit${dirtyField(item,v,x=>latestStatus(x))}`}><Drop canEdit={canEdit} props={trigger("status",item,`Set latest status for ${v.documentNo}`)}><Status value={s}/></Drop></td>
-
                   {(["targetDate","submissionDate","replyDate"] as const).map(key=>{
                     const list=[...withLatest(v)].sort((a,b)=>a.revision-b.revision),last=list.at(-1)?.revision;
                     return <td key={key} className={`tdt-c-dates tdt-edit${dirtyField(item,v,x=>x.revisions.map(r=>r[key]))}`}>
@@ -320,7 +319,6 @@ function applyDate(v:TdsItemInput,original:TdsItemInput,key:"targetDate"|"submis
 function Status({value}:{value:TdsStatus|null}){return <span className={`tdt-status ${statusClass(value)}`}>{value??NOT_SUBMITTED}</span>;}
 function Makes({list}:{list:string[]}){return list.length?<span className="tdt-makes">{list.map(m=><span key={m}>{m}</span>)}</span>:<span className="tdt-add">Select makes</span>;}
 /** Final make chosen in the Procurement tracker (same Document No.). */
-function ProcMake({make}:{make?:string}){return make?<span className="tdt-linkmake" title="Final make selected in the Procurement tracker">Procurement: <b>{make}</b></span>:null;}
 /** R0, R1 … entries. With onPick, each entry is clickable (shows that revision's details). */
 function RevList({list,onPick,label}:{list:{n:number;text:string;late?:boolean;old?:boolean}[];onPick?:(n:number,el:HTMLElement)=>void;label?:(n:number)=>string}){
   const [expanded,setExpanded]=useState(false);
@@ -426,10 +424,10 @@ function MakesPopover({anchor,tender,procMake,value,onApply,onClose}:{anchor:DOM
   const initialOther=value.find(v=>!known.has(v))??"";
   const [otherOn,setOtherOn]=useState(!!initialOther),[other,setOther]=useState(initialOther);
   const count=picked.length+(otherOn?1:0),full=count>=MAX_PROPOSED_MAKES;
-  const valid=count>=1&&(!otherOn||!!other.trim());
+  const valid=!otherOn||!!other.trim();
   const flip=(m:string)=>setPicked(p=>p.includes(m)?p.filter(x=>x!==m):full?p:[...p,m]);
   return <Popover anchor={anchor} width={330} title="Proposed makes" onClose={onClose}>
-    <p className="tdt-pop-hint">Choose 1 or {MAX_PROPOSED_MAKES} makes · {count} selected</p>
+    <p className="tdt-pop-hint">Choose up to {MAX_PROPOSED_MAKES} makes · {count} selected</p>
     <div className="tdt-makes-list">
       {!groups.length&&<p className="tdt-pop-hint">No makes listed in Tender Makes. Use Others.</p>}
       {groups.map((g,i)=><div key={i} className="tdt-makes-group">{g.label&&<div className="tdt-makes-label">{g.label}</div>}
@@ -438,7 +436,9 @@ function MakesPopover({anchor,tender,procMake,value,onApply,onClose}:{anchor:DOM
       <div className="tdt-makes-group"><label className={!otherOn&&full?"off":""}><input type="checkbox" checked={otherOn} disabled={!otherOn&&full} onChange={()=>setOtherOn(o=>!o)}/>Others</label>
         {otherOn&&<input className="tdt-other" value={other} onChange={e=>setOther(e.target.value)} placeholder="Type make name" maxLength={200} autoFocus/>}</div>
     </div>
-    <div className="tdt-pop-foot"><span className="tdt-spacer"/><button className="tdt-secondary small" onClick={onClose}>Cancel</button>
+    <div className="tdt-pop-foot">
+      <button type="button" className="tdt-secondary small" disabled={!count} onClick={()=>{setPicked([]);setOtherOn(false);setOther("");}}>Clear all</button>
+      <span className="tdt-spacer"/><button className="tdt-secondary small" onClick={onClose}>Cancel</button>
       <button className="tdt-primary small" disabled={!valid} onClick={()=>onApply([...picked,...(otherOn?[other.trim()]:[])])}>Apply</button></div>
   </Popover>;
 }

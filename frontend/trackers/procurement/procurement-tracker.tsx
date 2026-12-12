@@ -157,6 +157,7 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
   const shown=scopedRows.filter(({v})=>matches(v));
   const sheetPage=useSheetPage(shown,JSON.stringify([filters,overviewFilterCleared]));
   const scope=shown.map(row=>row.v);
+  const ringItems=rows.map(row=>row.v);
   const filtered=!!activeOverviewScope||!same(filters,noFilters);
   const toggle=<K extends keyof Filters>(key:K,value:Filters[K])=>setFilters(f=>({...f,[key]:f[key]===value?noFilters[key]:value}));
 
@@ -226,8 +227,7 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
     {group:"Material",label:"Unit",cls:"prt-c-unit",cell:r=>fixed("unit",r.v.unit,"prt-c-unit")},
     {group:"Material",label:"Tender Makes",cls:"tdt-c-makes",cell:r=>fixed("makes",r.v.tenderMakes&&<Clamp title="Tender makes" lines={2}><span className="tdt-pre">{r.v.tenderMakes}</span></Clamp>,"tdt-c-makes")},
     {group:"Material",label:"Final Make",cls:"prt-c-make",cell:r=>{
-      const link=tds[r.v.documentNo],tdsMakes=link?.makes.filter(m=>m.toLowerCase()!==r.v.finalMake.toLowerCase())??[],
-        display=r.v.finalMake?<>{<span className="prt-make">{r.v.finalMake}</span>}{tdsMakes.length>0&&<span className="tdt-linkmake" title="Proposed makes in the TDS tracker">TDS: <b>{tdsMakes.join(" / ")}</b></span>}</>:link?.makes.length?<span className="tdt-add" title="Proposed in TDS">TDS: {link.makes.join(" / ")}</span>:canEdit?<span className="tdt-add">Select make</span>:none;
+      const display=r.v.finalMake?<span className="prt-make">{r.v.finalMake}</span>:canEdit?<span className="tdt-add">Select make</span>:none;
       return <td key="fm" className={`prt-c-make tdt-edit${dirtyCls(r,x=>x.finalMake)}${canEdit?" tdt-fill":""}`}>{canEdit?<button className="tdt-cellbtn" {...trigger("finalMake",r.item,`Choose final make for ${r.v.documentNo}`)}><span>{display}</span><ChevronDown size={13} className="tdt-cell-hint"/></button>:display}</td>;
     }},
     {group:"Material",label:"Vendor / Supplier",cls:"prt-c-vendor",cell:r=>field(r,"vendor",r.v.vendor,"prt-c-vendor")},
@@ -308,8 +308,8 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
       </div>
 
       <div className="register-charts">
-        <StatusRing title="Procurement status" subtitle={`${scope.length} items · ${filters.service||"all services"} · ${fmtShort(scope.reduce((n,v)=>n+(v.orderValue??0),0))} order value`}
-          statuses={RING} items={scope} statusOf={ringKey} done={isOrdered} doneLabel="ordered" active={filters.stage} allKey={ORDERED} allLabel="All stages"
+        <StatusRing title="Procurement status" subtitle={`${ringItems.length} items · all services · ${fmtShort(ringItems.reduce((n,v)=>n+(v.orderValue??0),0))} order value`}
+          statuses={RING} items={ringItems} statusOf={ringKey} done={isOrdered} doneLabel="ordered" active={filters.stage} allKey={ORDERED} allLabel="All stages"
           onPick={k=>toggle("stage",k)} onAll={()=>setFilters(f=>({...f,stage:""}))} foot="PO / LOI issued or later" hint="Select a stage to filter rows">
           <div className="prt-delivery">
             <div className="prt-delivery-head"><span>Indent &amp; delivery</span><span>done / {scope.length} items · pending</span></div>

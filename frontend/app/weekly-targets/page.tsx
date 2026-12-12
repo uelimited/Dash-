@@ -19,38 +19,49 @@ function WeeklyTargetsPage({p}:PageProps){
  const [openedWeeks,setOpenedWeeks]=useState<Record<string,boolean>>({});
  const [visibleCounts,setVisibleCounts]=useState<Record<string,number>>({});
  const assignmentForm=mode==='create'||mode==='edit';
- const assigneeEmail=String(draft.assigneeEmail??'').trim().toLowerCase();
- const [directoryMatch,setDirectoryMatch]=useState<{email:string;display_name:string}|null>(null);
- const [lookupMessage,setLookupMessage]=useState('');
- const inferredAssignee=useRef('');
+ const [directoryField,setDirectoryField]=useState<'manager'|'assigneeEmail'|null>(null);
+ const directoryQuery=directoryField?String(draft[directoryField]??'').trim():'';
+ const [directory,setDirectory]=useState<{query:string;people:{email:string;display_name:string}[]}>({query:'',people:[]});
  useEffect(()=>{
-  setDirectoryMatch(null);
-  setLookupMessage('');
-  if(!assignmentForm||! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(assigneeEmail))return;
+  if(!assignmentForm||directoryQuery.length<2)return;
   const controller=new AbortController();
   const timer=window.setTimeout(async()=>{
    try{
-    const query=new URLSearchParams({email:assigneeEmail});
+    const query=new URLSearchParams({q:directoryQuery});
     const response=await fetch('/dash-api/employee-directory?'+query,{cache:'no-store',signal:controller.signal});
-    if(!response.ok)throw new Error('Directory lookup is unavailable.');
-    const {person}=await response.json();
-    if(controller.signal.aborted)return;
-    if(!person){setLookupMessage('Email not found in the directory. Enter the name manually.');return;}
-    setDirectoryMatch(person);
-    inferredAssignee.current=person.display_name;
-    setDraft((current:any)=>String(current.assigneeEmail??'').trim().toLowerCase()===assigneeEmail
-      ? {...current,manager:person.display_name}:current);
+    if(!response.ok)return;
+    const {people}=await response.json();
+    if(!controller.signal.aborted)setDirectory({query:directoryQuery,people});
    }catch{
-    if(!controller.signal.aborted)setLookupMessage('Directory lookup is unavailable. Enter the name manually.');
+    if(!controller.signal.aborted)setDirectory({query:directoryQuery,people:[]});
    }
-  },250);
+  },200);
   return ()=>{window.clearTimeout(timer);controller.abort();};
- },[assignmentForm,assigneeEmail]);
+ },[assignmentForm,directoryQuery]);
+ const suggestions=directory.query===directoryQuery?directory.people:[];
+ function selectEmployee(person:{email:string;display_name:string}){
+  setDraft((current:any)=>({...current,manager:person.display_name,assigneeEmail:person.email}));
+  setDirectoryField(null);
+ }
+ function employeeField(key:'manager'|'assigneeEmail',label:string){
+  return <div style={{position:'relative'}} onBlur={e=>{
+   if(!e.currentTarget.contains(e.relatedTarget))setDirectoryField(null);
+  }} onKeyDown={e=>{
+   if(e.key==='Escape'&&directoryField){e.preventDefault();e.stopPropagation();setDirectoryField(null);}
+  }}>
+   <label>{label}<input required={key==='manager'} type={key==='assigneeEmail'?'email':'text'} maxLength={key==='manager'?150:254}
+    value={draft[key]||''} autoComplete="off" onFocus={()=>setDirectoryField(key)} onChange={e=>{field(key,e.target.value);setDirectoryField(key);}}/></label>
+   {directoryField===key&&suggestions.length>0&&<div role="group" aria-label="Employee suggestions" style={{position:'absolute',zIndex:5,top:'100%',left:0,right:0,background:'white',border:'1px solid #dbe2ec',borderRadius:8,maxHeight:210,overflowY:'auto',boxShadow:'0 4px 12px #0002'}}>
+    {suggestions.map(person=><button type="button" key={person.email} className="tdt-secondary small"
+     style={{width:'100%',textAlign:'left',whiteSpace:'normal',overflowWrap:'anywhere'}} onClick={()=>selectEmployee(person)}>{person.display_name} · {person.email}</button>)}
+   </div>}
+  </div>;
+ }
  useEffect(()=>{const t=setInterval(()=>setToday(indiaToday()),30000);return()=>clearInterval(t);},[]);
  useEffect(()=>{if(mode&&(mode==='details'||canEdit)){if(!dialog.current?.open)dialog.current?.showModal();}else dialog.current?.close();},[mode,canEdit]);
  function open(action:string,t?:MonthlyTask,category:TargetCategory=t?weeklyTargetCategory(t.category):targetCategories[0],planningWeek=t?targetWeek(t):week){
   if(action!=='details'&&!canEdit)return;
-  inferredAssignee.current='';
+  setDirectoryField(null);
   setSelection(t?structuredClone(t):null);
   setMode(action);setError('');setProof([]);setLink('');
   setDraft({
@@ -188,11 +199,7 @@ function WeeklyTargetsPage({p}:PageProps){
  const category=event.target.value as TargetCategory;
  setDraft((previous:any)=>({...previous,category,registerRowId:'',registerStatus:targetRegisterRule(category)?.defaultStatus??''}));
 }}>{targetCategories.map(category=><option key={category}>{category}</option>)}</select></div>}
- <p className="stock-note">{selection?weeklyTargetCategory(selection.category)+' · ':''}{draft.week&&weekLabel(draft.week)}</p><div className="stock-form-grid"><label>Assignee name<input required maxLength={150} value={draft.manager} onChange={e=>field('manager',e.target.value)} list="monthly-managers"/></label><datalist id="monthly-managers">{[...new Set(tasks.map(t=>t.manager))].map(n=><option key={n} value={n}/>)}</datalist><label>Assign to (email)<input type="email" maxLength={254} value={draft.assigneeEmail||''} onChange={e=>{
-  const email=e.target.value, previous=inferredAssignee.current;
-  inferredAssignee.current='';
-  setDraft((current:any)=>({...current,assigneeEmail:email,manager:previous&&current.manager===previous?'':current.manager}));
- }}/><small role="status">{directoryMatch?.email===assigneeEmail?directoryMatch.email:lookupMessage}</small></label><label>Trade<select disabled={mode==='edit'} value={draft.trade} onChange={e=>setDraft((previous:any)=>({...previous,trade:e.target.value,registerRowId:''}))}>{p.trades.map(t=><option key={t}>{t}</option>)}</select></label><label>Location<input maxLength={250} value={draft.location} onChange={e=>field('location',e.target.value)}/></label><label>Target quantity<input required type="number" min="0.001" step="any" value={draft.target} onChange={e=>field('target',e.target.value)}/></label><label>Unit<input required maxLength={30} value={draft.unit} onChange={e=>field('unit',e.target.value)}/></label>{mode==='create'&&<label>Start date<input required type="date" min={draft.week} max={draft.due} value={draft.start} onChange={e=>field('start',e.target.value)}/></label>}<label>Due date<input required type="date" min={draft.start} max={mode==='create'&&draft.week?shiftDay(draft.week,6):undefined} value={draft.due} onChange={e=>field('due',e.target.value)}/></label></div>
+ <p className="stock-note">{selection?weeklyTargetCategory(selection.category)+' · ':''}{draft.week&&weekLabel(draft.week)}</p><div className="stock-form-grid">{employeeField('manager','Assignee name')}{employeeField('assigneeEmail','Assign to (email)')}<label>Trade<select disabled={mode==='edit'} value={draft.trade} onChange={e=>setDraft((previous:any)=>({...previous,trade:e.target.value,registerRowId:''}))}>{p.trades.map(t=><option key={t}>{t}</option>)}</select></label><label>Location<input maxLength={250} value={draft.location} onChange={e=>field('location',e.target.value)}/></label><label>Target quantity<input required type="number" min="0.001" step="any" value={draft.target} onChange={e=>field('target',e.target.value)}/></label><label>Unit<input required maxLength={30} value={draft.unit} onChange={e=>field('unit',e.target.value)}/></label>{mode==='create'&&<label>Start date<input required type="date" min={draft.week} max={draft.due} value={draft.start} onChange={e=>field('start',e.target.value)}/></label>}<label>Due date<input required type="date" min={draft.start} max={mode==='create'&&draft.week?shiftDay(draft.week,6):undefined} value={draft.due} onChange={e=>field('due',e.target.value)}/></label></div>
  {mode==='create'&&creationRule&&<div className="stock-form-grid">
    <label>Link {creationRule.label} row on completion<select value={draft.registerRowId} onChange={e=>chooseRegisterRow(e.target.value)}>
      <option value="">No linked row</option>

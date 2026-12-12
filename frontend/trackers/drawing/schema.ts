@@ -15,7 +15,7 @@ export const REVISIONS = [0, 1, 2, 3] as const;
 export const LATEST_STATUSES = ["Approved", "Approved with Comments", "Review & Resubmit", "Rejected", "Under Review", "Pending", "For Reference"] as const;
 export const REFERENCE_ONLY = "Reference only (no submission)";
 
-const g = { dwg: "Drawing", gfc: "GFC drawing received from client", lod: "Convert to LOD", ours: "Our shop drawing", site: "Issue to site", asb: "As-built", rem: "Remarks" };
+const g = { dwg: "Drawing", gfc: "GFC drawing received from client", lod: "Converted to Model", ours: "Our shop drawing", site: "Issue to site", asb: "As-built", rem: "Remarks" };
 const rev = (n: number): FlatField[] => [
   { key: `r${n}Submitted`, column: `r${n}_submitted`, label: `R${n} Submitted Date`, kind: "date", group: `Submission R${n}` },
   { key: `r${n}Transmittal`, column: `r${n}_transmittal`, label: `R${n} Submitted No.`, kind: "text", max: 100, group: `Submission R${n}` },
@@ -33,7 +33,7 @@ export const DRAWING_FIELDS: FlatField[] = [
   { key: "refRev", column: "ref_rev", label: "Ref. Rev", kind: "text", max: 20, group: g.gfc },
   { key: "receivedDate", column: "received_date", label: "Received Date", kind: "date", group: g.gfc },
   { key: "transmittalIn", column: "transmittal_in", label: "Submitted No. (In)", kind: "text", max: 100, group: g.gfc },
-  { key: "lodConvert", column: "lod_convert", label: "Convert to LOD Model", kind: "select", options: LODS, group: g.lod },
+  { key: "lodConvert", column: "lod_convert", label: "Converted to Model", kind: "select", options: LODS, group: g.lod },
   { key: "lodSubmitted", column: "lod_submitted", label: "LOD Submitted Date", kind: "date", group: g.lod },
   { key: "lodTarget", column: "lod_target", label: "LOD Submission Target Date", kind: "date", group: g.lod },
   { key: "lodStatus", column: "lod_status", label: "LOD Latest Status", kind: "select", options: REVIEW_STATUSES, group: g.lod },
