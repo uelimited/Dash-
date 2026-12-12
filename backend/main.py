@@ -20,6 +20,8 @@ MAX_JSON = 20 * 1024 * 1024
 MAX_WORKBOOK = 5 * 1024 * 1024
 _workspace_snapshot = None
 _workspace_snapshot_lock = Lock()
+_tracker_snapshots = {}
+_tracker_snapshot_lock = Lock()
 
 
 class RequestError(Exception):
@@ -89,10 +91,24 @@ def workspace_request(method, payload=None, known_version=None, initial=False):
 def shivam_tracker_request(kind, project_id, method, payload=None):
     with transaction(method != 'GET') as db:
         state = read_current_workspace(db, None) if method == 'GET' else read_workspace(db)
+        if method == 'GET':
+            key = (kind, project_id)
+            version = state['version']
+            with _tracker_snapshot_lock:
+                cached = _tracker_snapshots.get(key)
+                if cached is not None and cached[0] == version:
+                    return cached[1]
+            response = rules('shivam-tracker', workspace=state['workspace'], kind=kind, projectId=project_id,
+                             method=method, input=payload)['response']
+            with _tracker_snapshot_lock:
+                previous = _tracker_snapshots.get(key)
+                if previous is None or previous[0] <= version:
+                    if key not in _tracker_snapshots and len(_tracker_snapshots) >= 32:
+                        _tracker_snapshots.pop(next(iter(_tracker_snapshots)))
+                    _tracker_snapshots[key] = (version, response)
+            return response
         result = rules('shivam-tracker', workspace=state['workspace'], kind=kind, projectId=project_id,
                        method=method, input=payload)
-        if method == 'GET':
-            return result['response']
         workspace = result['workspace']
         save_workspace(db, state['workspace'], workspace)
         version = state['version'] + 1
@@ -193,6 +209,16 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_data(304, b'')
                 else:
                     self.send_json(200, result)
+            elif route.path == '/api/employee-directory' and self.command == 'GET':
+                email = parse_qs(route.query).get('email', [''])[0].strip().lower()
+                if len(email) > 254 or not re.fullmatch(r'[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}', email):
+                    raise RequestError('Enter a valid work email.')
+                if storage_mode() != 'supabase':
+                    self.send_json(200, {'person': None})
+                else:
+                    with transaction() as db:
+                        row = db.execute('SELECT email, display_name FROM employee_directory WHERE email=?', (email,)).fetchone()
+                    self.send_json(200, {'person': dict(row) if row else None})
             elif route.path == '/api/project-documents' and self.command in ('GET', 'POST', 'DELETE'):
                 self.documents_api(parse_qs(route.query))
             elif re.fullmatch(r'/api/trackers/(tds|procurement|drawing|wms)', route.path):

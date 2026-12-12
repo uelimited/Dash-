@@ -30,7 +30,10 @@ export function validateFlat(fields: FlatField[], input: any, noun: string): Fla
       if (v !== null && (!Number.isInteger(Number(v)) || Number(v) < 0 || Number(v) > 65535)) throw new FlatValidationError(`${f.label} must be a whole number.`);
       v = v === null ? null : Number(v);
     } else if (f.kind === "select") {
-      if (v !== null && !f.options!.includes(String(v))) throw new FlatValidationError(`Select a valid ${f.label}.`);
+      if (f.key === "service" || f.key === "discipline") {
+        v = typeof v === "string" ? v.trim() : null;
+        if (!v || v.length > 60 || /[\x00-\x1f\x7f]/.test(v)) throw new FlatValidationError(`Enter a valid ${f.label} of up to 60 characters.`);
+      } else { if (v !== null && !f.options!.includes(String(v))) throw new FlatValidationError(`Select a valid ${f.label}.`); }
     } else {
       v = v === null ? "" : String(v).trim();
       if (v.length > (f.max ?? 4000)) throw new FlatValidationError(`${f.label} is too long.`);

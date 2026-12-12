@@ -19,10 +19,38 @@ function WeeklyTargetsPage({p}:PageProps){
  const [openedWeeks,setOpenedWeeks]=useState<Record<string,boolean>>({});
  const [visibleCounts,setVisibleCounts]=useState<Record<string,number>>({});
  const assignmentForm=mode==='create'||mode==='edit';
+ const assigneeEmail=String(draft.assigneeEmail??'').trim().toLowerCase();
+ const [directoryMatch,setDirectoryMatch]=useState<{email:string;display_name:string}|null>(null);
+ const [lookupMessage,setLookupMessage]=useState('');
+ const inferredAssignee=useRef('');
+ useEffect(()=>{
+  setDirectoryMatch(null);
+  setLookupMessage('');
+  if(!assignmentForm||! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(assigneeEmail))return;
+  const controller=new AbortController();
+  const timer=window.setTimeout(async()=>{
+   try{
+    const query=new URLSearchParams({email:assigneeEmail});
+    const response=await fetch('/dash-api/employee-directory?'+query,{cache:'no-store',signal:controller.signal});
+    if(!response.ok)throw new Error('Directory lookup is unavailable.');
+    const {person}=await response.json();
+    if(controller.signal.aborted)return;
+    if(!person){setLookupMessage('Email not found in the directory. Enter the name manually.');return;}
+    setDirectoryMatch(person);
+    inferredAssignee.current=person.display_name;
+    setDraft((current:any)=>String(current.assigneeEmail??'').trim().toLowerCase()===assigneeEmail
+      ? {...current,manager:person.display_name}:current);
+   }catch{
+    if(!controller.signal.aborted)setLookupMessage('Directory lookup is unavailable. Enter the name manually.');
+   }
+  },250);
+  return ()=>{window.clearTimeout(timer);controller.abort();};
+ },[assignmentForm,assigneeEmail]);
  useEffect(()=>{const t=setInterval(()=>setToday(indiaToday()),30000);return()=>clearInterval(t);},[]);
  useEffect(()=>{if(mode&&(mode==='details'||canEdit)){if(!dialog.current?.open)dialog.current?.showModal();}else dialog.current?.close();},[mode,canEdit]);
  function open(action:string,t?:MonthlyTask,category:TargetCategory=t?weeklyTargetCategory(t.category):targetCategories[0],planningWeek=t?targetWeek(t):week){
   if(action!=='details'&&!canEdit)return;
+  inferredAssignee.current='';
   setSelection(t?structuredClone(t):null);
   setMode(action);setError('');setProof([]);setLink('');
   setDraft({
@@ -33,14 +61,6 @@ function WeeklyTargetsPage({p}:PageProps){
    note:'',help:'',proposed:'',decision:'Approve completion',registerRowId:'',
    registerStatus:targetRegisterRule(category)?.defaultStatus??'',
   });
- }
- function assignmentEmail(task:MonthlyTask){
-  if(!task.assigneeEmail)return '';
-  const subject=`Weekly target · ${p.name} · ${task.name}`;
-  const body=[`Hi ${task.manager},`, '', `Project: ${p.name}`, `Location: ${task.location||p.location||'—'}`,
-   `Target: ${task.name}`, `Quantity: ${task.target} ${task.unit}`, `Due: ${dateLabel(task.due)}`].join('\r\n');
-  const recipient=encodeURIComponent(task.assigneeEmail).replace('%40','@');
-  return `mailto:${recipient}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
  }
  const field=(k:string,v:any)=>setDraft((d:any)=>({...d,[k]:v}));
  async function files(list:FileList|null){if(!list)return;setReading(true);setError('');try{if(proof.length+list.length>3)throw Error('Use up to three pieces of proof per update.');const added:Proof[]=[];for(const file of Array.from(list)){if(file.size>512*1024||!['image/png','image/jpeg','image/webp','application/pdf'].includes(file.type))throw Error('Choose a JPG, PNG, WebP or PDF file up to 512 KB. Larger files can be added as links.');const url=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;reader.readAsDataURL(file);});added.push({name:file.name,url});}setProof(x=>[...x,...added]);}catch(e){setError((e as Error).message);}finally{setReading(false);}}
@@ -162,14 +182,17 @@ function WeeklyTargetsPage({p}:PageProps){
  <dialog ref={dialog} className="monthly-dialog" onCancel={e=>{e.preventDefault();if(!busy&&!reading)setMode('');}}><div className="stock-editor-heading"><div><p>{p.name}</p><h2>{mode==='create'?'Set weekly target':mode==='edit'?(selection&&savedIds.has(selection.id)?'Edit target':'Set weekly target'):mode==='details'?selection?.name:mode==='progress'?'Update progress':mode==='delay'?'Report delay':'Planning review'}</h2></div><button aria-label="Close target editor" disabled={busy||reading} onClick={()=>setMode('')}><X size={20}/></button></div>
  {mode==='details'&&selection?<><div className="monthly-detail"><p><b>{selection.manager}</b> · {selection.trade} · {selection.location||'No location'}</p>{selection.assigneeEmail&&<p>{selection.assigneeEmail}</p>}<p>{weeklyTargetCategory(selection.category)} · Week of {targetWeek(selection)} · Start: {selection.start}</p><p>Due: <b>{selection.due}</b> · Original deadline: {selection.originalDue}</p><p>Progress: <b>{selection.done} / {selection.target} {selection.unit}</b></p><p>{caption(selection)}{selection.status==='Completed'?' · Locked':''}</p>{selection.registerLink&&<p>{targetRegisterRule(selection.category)?.label}: {linkedRegister(selection)?.row?.name??'Row unavailable'} → {selection.registerLink.status}</p>}{selection.delay&&<div className="monthly-access"><b>Delay report · {selection.delay.decision}</b><p>{selection.delay.reason}</p><p>Help required: {selection.delay.help}</p><p>Proposed date: {selection.delay.proposed}</p></div>}</div>{canEdit&&<div className="monthly-buttons">
  {selection.status!=='Completed'&&<button type="button" className="btn primary" onClick={()=>open('edit',selection)}>Edit target</button>}
- {selection.assigneeEmail&&<a className="btn" href={assignmentEmail(selection)}>Send / resend email</a>}
  {savedIds.has(selection.id)&&selection.status!=='Completed'&&<><button className="btn primary" onClick={()=>open('progress',selection)}>Update progress</button><button className="btn" onClick={()=>open('delay',selection)}>Report delay</button><button className="btn" onClick={()=>open('review',selection)}>Planning review</button></>}<button className="btn" disabled={busy} onClick={()=>void remove(selection)}>Delete target</button></div>}<h3 className="monthly-timeline-title">Updates and proof</h3><div className="monthly-timeline">{[...selection.events].reverse().map(e=><article key={e.id}><b>{e.kind}</b><small>{e.actor} · {new Date(e.date).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}</small><p>{e.note}</p><div className="monthly-proof">{evidence(e.proof)}</div></article>)}</div></>:<form onSubmit={e=>{e.preventDefault();void save();}}><fieldset disabled={busy||reading}>
  <label>{assignmentForm||mode==='review'?'Planning team member name':'Updated by (your name)'}<input required maxLength={150} value={draft.actor||''} onChange={e=>field('actor',e.target.value)}/></label>
  {assignmentForm?<><label>Work description<input required maxLength={250} value={draft.name} onChange={e=>field('name',e.target.value)}/></label>{mode==='create'&&<div><label htmlFor="weekly-target-category">Category</label><select id="weekly-target-category" value={draft.category} onChange={event=>{
  const category=event.target.value as TargetCategory;
  setDraft((previous:any)=>({...previous,category,registerRowId:'',registerStatus:targetRegisterRule(category)?.defaultStatus??''}));
 }}>{targetCategories.map(category=><option key={category}>{category}</option>)}</select></div>}
- <p className="stock-note">{selection?weeklyTargetCategory(selection.category)+' · ':''}{draft.week&&weekLabel(draft.week)}</p><div className="stock-form-grid"><label>Project manager<input required maxLength={150} value={draft.manager} onChange={e=>field('manager',e.target.value)} list="monthly-managers"/></label><datalist id="monthly-managers">{[...new Set(tasks.map(t=>t.manager))].map(n=><option key={n} value={n}/>)}</datalist><label>Assignee email<input type="email" maxLength={254} value={draft.assigneeEmail||''} onChange={e=>field('assigneeEmail',e.target.value)}/></label><label>Trade<select disabled={mode==='edit'} value={draft.trade} onChange={e=>setDraft((previous:any)=>({...previous,trade:e.target.value,registerRowId:''}))}>{p.trades.map(t=><option key={t}>{t}</option>)}</select></label><label>Location<input maxLength={250} value={draft.location} onChange={e=>field('location',e.target.value)}/></label><label>Target quantity<input required type="number" min="0.001" step="any" value={draft.target} onChange={e=>field('target',e.target.value)}/></label><label>Unit<input required maxLength={30} value={draft.unit} onChange={e=>field('unit',e.target.value)}/></label>{mode==='create'&&<label>Start date<input required type="date" min={draft.week} max={draft.due} value={draft.start} onChange={e=>field('start',e.target.value)}/></label>}<label>Due date<input required type="date" min={draft.start} max={mode==='create'&&draft.week?shiftDay(draft.week,6):undefined} value={draft.due} onChange={e=>field('due',e.target.value)}/></label></div>
+ <p className="stock-note">{selection?weeklyTargetCategory(selection.category)+' · ':''}{draft.week&&weekLabel(draft.week)}</p><div className="stock-form-grid"><label>Assignee name<input required maxLength={150} value={draft.manager} onChange={e=>field('manager',e.target.value)} list="monthly-managers"/></label><datalist id="monthly-managers">{[...new Set(tasks.map(t=>t.manager))].map(n=><option key={n} value={n}/>)}</datalist><label>Assign to (email)<input type="email" maxLength={254} value={draft.assigneeEmail||''} onChange={e=>{
+  const email=e.target.value, previous=inferredAssignee.current;
+  inferredAssignee.current='';
+  setDraft((current:any)=>({...current,assigneeEmail:email,manager:previous&&current.manager===previous?'':current.manager}));
+ }}/><small role="status">{directoryMatch?.email===assigneeEmail?directoryMatch.email:lookupMessage}</small></label><label>Trade<select disabled={mode==='edit'} value={draft.trade} onChange={e=>setDraft((previous:any)=>({...previous,trade:e.target.value,registerRowId:''}))}>{p.trades.map(t=><option key={t}>{t}</option>)}</select></label><label>Location<input maxLength={250} value={draft.location} onChange={e=>field('location',e.target.value)}/></label><label>Target quantity<input required type="number" min="0.001" step="any" value={draft.target} onChange={e=>field('target',e.target.value)}/></label><label>Unit<input required maxLength={30} value={draft.unit} onChange={e=>field('unit',e.target.value)}/></label>{mode==='create'&&<label>Start date<input required type="date" min={draft.week} max={draft.due} value={draft.start} onChange={e=>field('start',e.target.value)}/></label>}<label>Due date<input required type="date" min={draft.start} max={mode==='create'&&draft.week?shiftDay(draft.week,6):undefined} value={draft.due} onChange={e=>field('due',e.target.value)}/></label></div>
  {mode==='create'&&creationRule&&<div className="stock-form-grid">
    <label>Link {creationRule.label} row on completion<select value={draft.registerRowId} onChange={e=>chooseRegisterRow(e.target.value)}>
      <option value="">No linked row</option>

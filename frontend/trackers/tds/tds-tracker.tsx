@@ -1,4 +1,5 @@
 "use client";
+import ServicePicker from "../shared/service-picker";
 import TrackerExcel from "../shared/tracker-excel";
 import type {overviewTrackerScope} from "@/lib/tracker";
 import {useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from "react";
@@ -99,6 +100,7 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
   },[data]);
 
   const items=data?.items??[];
+  const serviceOptions=[...new Set([...TDS_SERVICES,...items.map(item=>item.service)])];
   itemsRef.current=items;
   // S. No. is the row's place in the sheet, so it always runs 1, 2, 3 … and closes up after a delete.
   const rows=useMemo(()=>items.map((item,i)=>({item,v:drafts[item.id]??toInput(item),n:i+1})),[items,drafts]);
@@ -180,7 +182,7 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
     <div className="register-dashboard">
       <div className="register-scope">
         <div className="register-scope-options">
-          <label><span>Service</span><select aria-label="Service filter" value={filters.service} onChange={e=>setFilters(f=>({...f,service:e.target.value}))}><option value="">All services</option>{TDS_SERVICES.map(s=><option key={s}>{s}</option>)}</select></label>
+          <label><span>Service</span><select aria-label="Service filter" value={filters.service} onChange={e=>setFilters(f=>({...f,service:e.target.value}))}><option value="">All services</option>{serviceOptions.map(s=><option key={s}>{s}</option>)}</select></label>
           <label className="work-stage-select"><span>Installation priority</span><select aria-label="Installation priority filter" value={filters.fix} onChange={e=>setFilters(f=>({...f,fix:e.target.value}))}><option value="">All fixes</option>{INSTALLATION_PRIORITIES.map(s=><option key={s}>{s}</option>)}</select></label>
           <label><span>Priority</span><select aria-label="Priority filter" value={filters.priority} onChange={e=>setFilters(f=>({...f,priority:e.target.value}))}><option value="">All priorities</option>{PRIORITIES.map(p=><option key={p} value={p}>Priority {p}</option>)}</select></label>
           <label><span>Status</span><select aria-label="Status filter" value={filters.status} onChange={e=>setFilters(f=>({...f,status:e.target.value}))}>
@@ -200,7 +202,7 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
           <div className="register-chart-foot"><span><b>{scopeApproved}</b> approved, including comments</span><span>Select a status to filter rows</span></div>
         </section>
         <section className="chart-card register-trades"><div className="chart-heading"><div><h2>Submissions by service</h2><p>Filtered items · select a status segment</p></div><span className="trade-total-label">Approved / total</span></div>
-          <div className="submission-trades">{TDS_SERVICES.map(svc=>{const list=scope.filter(v=>v.service===svc);return <div key={svc} className={`submission-trade ${filters.service===svc?"selected":filters.service?"dimmed":""}`}><button className="submission-trade-name" aria-pressed={filters.service===svc} onClick={()=>setFilters(f=>({...f,service:f.service===svc?"":svc}))}>{svc}</button><div className="submission-stack">{CHART_STATUSES.map(s=>{const count=list.filter(v=>statusKey(v)===s.key).length;return count?<button key={s.key} title={`${svc} · ${s.label}: ${count}`} style={{width:`${count/list.length*100}%`,background:s.color}} aria-label={`${svc}, ${s.label}: ${count} submittals`} onClick={()=>setFilters(f=>({...f,service:svc,status:s.key}))}/>:null;})}</div><span>{list.filter(isApproved).length}<em>/{list.length}</em></span></div>;})}</div>
+          <div className="submission-trades">{serviceOptions.map(svc=>{const list=scope.filter(v=>v.service===svc);return <div key={svc} className={`submission-trade ${filters.service===svc?"selected":filters.service?"dimmed":""}`}><button className="submission-trade-name" aria-pressed={filters.service===svc} onClick={()=>setFilters(f=>({...f,service:f.service===svc?"":svc}))}>{svc}</button><div className="submission-stack">{CHART_STATUSES.map(s=>{const count=list.filter(v=>statusKey(v)===s.key).length;return count?<button key={s.key} title={`${svc} · ${s.label}: ${count}`} style={{width:`${count/list.length*100}%`,background:s.color}} aria-label={`${svc}, ${s.label}: ${count} submittals`} onClick={()=>setFilters(f=>({...f,service:svc,status:s.key}))}/>:null;})}</div><span>{list.filter(isApproved).length}<em>/{list.length}</em></span></div>;})}</div>
           <div className="register-chart-foot"><span>Service bars follow the table filters</span><button onClick={()=>setFilters(f=>({...f,service:"",status:""}))}>All services<ChevronRight size={12}/></button></div>
         </section>
       </div>
@@ -293,7 +295,7 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
 
     {more&&<Popover anchor={more.anchor} width={400} title={more.title} onClose={()=>setMore(null)}><div className="tdt-more-body">{more.body}</div></Popover>}
 
-    {editing&&data.project&&<Editor projectId={data.project.id} editing={editing} canEdit={canEdit} procMakes={data.procurementMakes} onClose={()=>setEditing(null)}
+    {editing&&data.project&&<Editor serviceOptions={serviceOptions} projectId={data.project.id} editing={editing} canEdit={canEdit} procMakes={data.procurementMakes} onClose={()=>setEditing(null)}
       onDelete={editing.item?()=>{const item=editing.item!;setEditing(null);setDeleting(item);}:undefined}
       onSaved={(item,msg)=>{
         if(editing.item)undo.push(savedStep(saveCtx,`edit of ${item.documentNo}`,[{id:item.id,item:toInput(editing.item)}]));
@@ -441,7 +443,7 @@ function MakesPopover({anchor,tender,procMake,value,onApply,onClose}:{anchor:DOM
   </Popover>;
 }
 
-function Editor({projectId,editing,canEdit,procMakes,onClose,onSaved,onDelete}:{projectId:string;editing:{item:TdsItem|null;input:TdsItemInput};canEdit:boolean;procMakes?:Record<string,string>;onClose:()=>void;onSaved:(item:TdsItem,msg:string)=>void;onDelete?:()=>void}){
+function Editor({serviceOptions,projectId,editing,canEdit,procMakes,onClose,onSaved,onDelete}:{serviceOptions:readonly string[];projectId:string;editing:{item:TdsItem|null;input:TdsItemInput};canEdit:boolean;procMakes?:Record<string,string>;onClose:()=>void;onSaved:(item:TdsItem,msg:string)=>void;onDelete?:()=>void}){
   const [form,setForm]=useState<TdsItemInput>(structuredClone(editing.input));
   const [busy,setBusy]=useState(false),[error,setError]=useState(""),[makes,setMakes]=useState<DOMRect|null>(null);
   const isNew=!editing.item,readOnly=!canEdit;
@@ -473,7 +475,7 @@ function Editor({projectId,editing,canEdit,procMakes,onClose,onSaved,onDelete}:{
               if(f.kind==="makes")return <div key={f.key} className="tdt-field wide"><span>{f.label}</span>
                 <button type="button" className="tdt-makes-field" data-pop-trigger onClick={e=>{const r=e.currentTarget.getBoundingClientRect();setMakes(m=>m?null:r);}}><Makes list={form.proposedMakes}/><ChevronDown size={14}/></button></div>;
               return <label key={f.key} className={wide?"wide":""}><span>{f.label}{f.required&&" *"}</span>
-                {f.kind==="select"?<select value={v??""} onChange={e=>set(f.key,e.target.value||null)}>{!f.required&&<option value="">—</option>}{(f.key==="installationPriority"?fixChoices(v):f.options!).map(o=><option key={o}>{o}</option>)}</select>
+                {f.key==="service"?<ServicePicker value={String(v??"")} options={serviceOptions} label="Service" onChange={value=>set(f.key,value)}/>:f.kind==="select"?<select value={v??""} onChange={e=>set(f.key,e.target.value||null)}>{!f.required&&<option value="">—</option>}{(f.key==="installationPriority"?fixChoices(v):f.options!).map(o=><option key={o}>{o}</option>)}</select>
                 :f.kind==="longtext"?<textarea rows={3} value={v??""} onChange={e=>set(f.key,e.target.value)}/>
                 :<input type={f.kind==="number"?"number":"text"} min={f.kind==="number"?0:undefined} value={v??""} onChange={e=>set(f.key,f.kind==="number"?(e.target.value===""?null:Number(e.target.value)):e.target.value)}/>}
               </label>;

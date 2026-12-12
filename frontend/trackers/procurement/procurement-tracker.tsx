@@ -1,4 +1,5 @@
 "use client";
+import ServicePicker from "../shared/service-picker";
 import TrackerExcel from "../shared/tracker-excel";
 import { PROC_FIELDS as EXPORT_FIELDS } from "./schema";
 import type {overviewTrackerScope} from "@/lib/tracker";
@@ -136,6 +137,7 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
   },[data]);
 
   const items=data?.items??[];
+  const serviceOptions=[...new Set([...PROC_SERVICES,...items.map(item=>item.service)])];
   itemsRef.current=items;
   const tds=data?.tds??{};
   // S. No. is the row's place in the sheet, so it always runs 1, 2, 3 … and closes up after a delete.
@@ -291,7 +293,7 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
     <div className="register-dashboard">
       <div className="register-scope">
         <div className="register-scope-options">
-          <label><span>Service</span><select aria-label="Service filter" value={filters.service} onChange={e=>setFilters(f=>({...f,service:e.target.value}))}><option value="">All services</option>{PROC_SERVICES.map(s=><option key={s}>{s}</option>)}</select></label>
+          <label><span>Service</span><select aria-label="Service filter" value={filters.service} onChange={e=>setFilters(f=>({...f,service:e.target.value}))}><option value="">All services</option>{serviceOptions.map(s=><option key={s}>{s}</option>)}</select></label>
           <label className="work-stage-select"><span>Installation priority</span><select aria-label="Installation priority filter" value={filters.fix} onChange={e=>setFilters(f=>({...f,fix:e.target.value}))}><option value="">All fixes</option>{FIXES.map(s=><option key={s}>{s}</option>)}</select></label>
           <label><span>Stage</span><select aria-label="Stage filter" value={filters.stage} onChange={e=>setFilters(f=>({...f,stage:e.target.value}))}>
             <option value="">All stages</option>{STAGES.map(stage=><option key={stage}>{stage}</option>)}
@@ -318,7 +320,7 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
           </div>
         </StatusRing>
         {/* Bars fill from the left: ordered first, not started last. */}
-        <ServiceBars title="Orders by service" subtitle="Filtered items · select a segment" services={PROC_SERVICES} statuses={[...RING].reverse()} items={scope} legend
+        <ServiceBars title="Orders by service" subtitle="Filtered items · select a segment" services={serviceOptions} statuses={[...RING].reverse()} items={scope} legend
           serviceOf={v=>v.service} statusOf={ringKey} done={isOrdered} doneLabel="Ordered" service={filters.service}
           onService={s=>toggle("service",s)} onSegment={(service,stage)=>setFilters(f=>({...f,service,stage}))} onAll={()=>setFilters(f=>({...f,service:"",stage:""}))}
           foot="Ordered = PO / LOI issued or later"/>
@@ -375,7 +377,7 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
 
     {more&&<Popover anchor={more.anchor} width={400} title={more.title} onClose={()=>setMore(null)}><div className="tdt-more-body">{more.body}</div></Popover>}
 
-    {editing&&data.project&&<Editor projectId={data.project.id} editing={editing} canEdit={canEdit} tds={tds} asOf={asOf} onClose={()=>setEditing(null)}
+    {editing&&data.project&&<Editor serviceOptions={serviceOptions} projectId={data.project.id} editing={editing} canEdit={canEdit} tds={tds} asOf={asOf} onClose={()=>setEditing(null)}
       onDelete={editing.item?()=>{const item=editing.item!;setEditing(null);setDeleting(item);}:undefined}
       onSaved={(item,msg)=>{
         if(editing.item)undo.push(savedStep(saveCtx,`edit of ${item.documentNo}`,[{id:item.id,item:toInput(editing.item)}]));
@@ -483,7 +485,7 @@ function LotsEditor({value,onChange,disabled=false}:{value:ProcItemInput;onChang
   </div>;
 }
 
-function Editor({projectId,editing,canEdit,tds,asOf,onClose,onSaved,onDelete}:{projectId:string;editing:{item:ProcItem|null;input:ProcItemInput};canEdit:boolean;tds:Record<string,TdsLink>;asOf:string;onClose:()=>void;onSaved:(item:ProcItem,msg:string)=>void;onDelete?:()=>void}){
+function Editor({serviceOptions,projectId,editing,canEdit,tds,asOf,onClose,onSaved,onDelete}:{serviceOptions:readonly string[];projectId:string;editing:{item:ProcItem|null;input:ProcItemInput};canEdit:boolean;tds:Record<string,TdsLink>;asOf:string;onClose:()=>void;onSaved:(item:ProcItem,msg:string)=>void;onDelete?:()=>void}){
   const [form,setForm]=useState<ProcItemInput>(structuredClone(editing.input));
   const [busy,setBusy]=useState(false),[error,setError]=useState("");
   const isNew=!editing.item,readOnly=!canEdit;
@@ -522,7 +524,7 @@ function Editor({projectId,editing,canEdit,tds,asOf,onClose,onSaved,onDelete}:{p
                 const v=form[f.key] as any;
                 const wide=f.kind==="longtext"||f.key==="description";
                 return <label key={f.key} className={wide?"wide":""}><span>{f.label}{f.required&&" *"}</span>
-                  {f.kind==="select"?<select value={v??""} onChange={e=>set(f.key,e.target.value||null)}>{!f.required&&<option value="">—</option>}{(f.key==="installationPriority"?fixChoices(v):f.options!).map(o=><option key={o}>{o}</option>)}</select>
+                  {f.key==="service"?<ServicePicker value={String(v??"")} options={serviceOptions} label="Service" onChange={value=>set(f.key,value)}/>:f.kind==="select"?<select value={v??""} onChange={e=>set(f.key,e.target.value||null)}>{!f.required&&<option value="">—</option>}{(f.key==="installationPriority"?fixChoices(v):f.options!).map(o=><option key={o}>{o}</option>)}</select>
                   :f.kind==="longtext"?<textarea rows={3} value={v??""} maxLength={f.max} onChange={e=>set(f.key,e.target.value)}/>
                   :f.kind==="date"?<input type="date" value={v??""} max={dateMax(f.label)} onChange={e=>set(f.key,e.target.value||null)}/>
                   :f.kind==="text"?<input type="text" value={v??""} maxLength={f.max} list={f.key==="finalMake"?"prt-make-options":undefined} onChange={e=>set(f.key,e.target.value)}/>

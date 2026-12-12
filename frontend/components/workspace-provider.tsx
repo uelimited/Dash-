@@ -51,7 +51,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onFocus);
     void refresh();
-    const timer = window.setInterval(refresh, 5000);
+    const timer = window.setInterval(refresh, 15000);
     return () => {
       lifetime.abort();
       window.clearInterval(timer);

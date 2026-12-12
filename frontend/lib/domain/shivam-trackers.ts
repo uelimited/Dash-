@@ -4,7 +4,7 @@ import { inRegister } from '../project';
 import { emptyRegisterRow, RowEditError } from '../row-edits';
 import { emptyItem as emptyTds, latestRevision, latestStatus, newRevision, TdsValidationError, validateItemInput as validateTds, type TdsItem } from '@/trackers/tds/schema';
 import { emptyItem as emptyProcurement, expectedDelivery, newLot, ProcValidationError, stageOf, totalDelivered, validateItemInput as validateProcurement, type ProcItem } from '@/trackers/procurement/schema';
-import { DRAWING_FIELDS, DRAWING_SERVICES, emptyDrawing, latestRev, latestStatus as drawingStatus } from '@/trackers/drawing/schema';
+import { DRAWING_FIELDS, emptyDrawing, latestRev, latestStatus as drawingStatus } from '@/trackers/drawing/schema';
 import { FlatValidationError, validateFlat, type FlatValues } from '@/trackers/shared/flat';
 import { WMS_FIELDS, WMS_DISCIPLINES, emptyWms } from '@/trackers/wms/schema';
 
@@ -12,6 +12,7 @@ const kinds = ['tds', 'procurement', 'drawing', 'wms'] as const;
 type Kind = typeof kinds[number];
 const validKind = (value: unknown): value is Kind => kinds.some(kind => kind === value);
 const services: Record<string, string> = { HVAC: 'HVAC', Electrical: 'ELE', Plumbing: 'PHE', Firefighting: 'FPS', BMS: 'FAVA', ELV: 'FAVA' };
+const serviceForTrade = (trade: string) => Object.hasOwn(services, trade) ? services[trade] : undefined;
 const trades: Record<string, string> = { HVAC: 'HVAC', ELE: 'Electrical', PHE: 'Plumbing', FPS: 'Firefighting', FAVA: 'BMS', ELV: 'ELV' };
 const tdsStatuses: Record<string, string> = {
   'Under review': 'Under Review', Approved: 'Approved', 'Approved with comments': 'Approved with Comments',
@@ -45,7 +46,7 @@ function asTds(project: Project, row: Row, position: number): TdsItem {
   latest.replyDate = day(row.reply);
   latest.status = (tdsStatuses[row.tds] ?? null) as TdsItem['revisions'][number]['status'];
   return identity(project, row, position, {
-    ...emptyTds(), ...extra, service: services[row.trade] ?? extra.service ?? 'FPS', documentNo: documentNo(row),
+    ...emptyTds(), ...extra, service: extra.service ?? serviceForTrade(row.trade) ?? row.trade ?? 'FPS', documentNo: documentNo(row),
     description: row.name, quantity: row.qty == null ? extra.quantity ?? '' : String(row.qty),
     unit: row.unit || '', tenderMakes: extra.tenderMakes ?? row.trackerTenderMakes ?? '', priority: row.trackerPriority ?? extra.priority ?? null,
     leadTimeDays: row.trackerLeadTimeDays ?? extra.leadTimeDays ?? null, remarks: row.tdsNotes ?? extra.remarks ?? '', revisions,
@@ -58,7 +59,7 @@ function asProcurement(project: Project, row: Row, position: number): ProcItem {
     deliveredQty: number(row.delivered), deliveryDate: row.stage === 'Delivered' ? day(row.delivery) : null };
   const lots = extra.lots ?? (lot.requiredBy || lot.deliveredQty ? [lot] : []);
   return identity(project, row, position, {
-    ...emptyProcurement(), ...extra, service: services[row.trade] ?? extra.service ?? 'FPS', documentNo: documentNo(row),
+    ...emptyProcurement(), ...extra, service: extra.service ?? serviceForTrade(row.trade) ?? row.trade ?? 'FPS', documentNo: documentNo(row),
     description: row.name, boqQty: row.qty == null ? extra.boqQty ?? '' : String(row.qty), unit: row.unit || '',
     vendor: row.vendor || '', finalMake: row.make || '', tenderMakes: extra.tenderMakes ?? row.trackerTenderMakes ?? '',
     priority: row.trackerPriority ?? extra.priority ?? null, leadTimeDays: row.trackerLeadTimeDays ?? extra.leadTimeDays ?? null,
@@ -78,10 +79,10 @@ function valuesFor(project: Project, row: Row, position: number, kind: Kind) {
     return identity(project, row, position, { ...emptyWms(), ...values }) as Record<string, unknown> & { id: string; version: number };
   }
   const extra = row.trackerDrawing ?? {};
-  const service = services[row.trade] ?? extra.service;
+  const service = extra.service ?? serviceForTrade(row.trade) ?? row.trade;
   const latest = latestRev(extra) ?? 0;
   return identity(project, row, position, {
-    ...emptyDrawing(), ...extra, service: (DRAWING_SERVICES as readonly string[]).includes(service) ? service : 'MEP (Coordinated)',
+    ...emptyDrawing(), ...extra, service: service || 'MEP (Coordinated)',
     title: row.name, ourDrawingNo: row.drawingNo || '', targetSubmission: day(row.due), remarks: row.notes || '',
     [`r${latest}Submitted`]: day(row.submitted),
     [`r${latest}Status`]: row.status === 'Revise & resubmit' ? 'Review & Resubmit' :
@@ -93,10 +94,10 @@ function applyValues(project: Project, row: Row, kind: Kind, raw: unknown) {
   if (kind === 'wms') return { ...row, ...validateFlat(WMS_FIELDS, raw, 'method statement') };
   const tradeFor = (service: string) => {
     const represented = kind === 'drawing'
-      ? services[row.trade] ?? row.trackerDrawing?.service ?? 'MEP (Coordinated)'
-      : services[row.trade] ?? (kind === 'tds' ? row.trackerTds?.service : row.trackerProcurement?.service) ?? 'FPS';
+      ? row.trackerDrawing?.service ?? serviceForTrade(row.trade) ?? 'MEP (Coordinated)'
+      : (kind === 'tds' ? row.trackerTds?.service : row.trackerProcurement?.service) ?? serviceForTrade(row.trade) ?? 'FPS';
     if (row.name && represented === service) return row.trade;
-    const trade = trades[service] ?? service;
+    const trade = Object.hasOwn(trades, service) ? trades[service] : service;
     if (!project.trades.includes(trade)) project.trades = [...project.trades, trade];
     return trade;
   };

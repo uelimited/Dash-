@@ -180,7 +180,7 @@ export function countItems(items: ProcItemInput[], today: string): ProcCounts {
     deliveryOverdue: items.filter(i => deliveryOverdue(i, today)).length,
     ordered: items.filter(i => i.poDate).length,
     orderValue: items.reduce((s, i) => s + (i.orderValue ?? 0), 0),
-    byService: PROC_SERVICES.map(s => row(s, items.filter(i => i.service === s))).filter(r => r.total),
+    byService: [...new Set(items.map(item => item.service))].map(s => row(s, items.filter(i => i.service === s))).filter(r => r.total),
   };
 }
 
@@ -210,7 +210,10 @@ export function validateItemInput(input: any): ProcItemInput {
     else if (f.kind === "int" || f.kind === "qty" || f.kind === "money") v = optionalNumber(v, f.label, f.kind);
     else if (f.kind === "select") {
       v = v === undefined || v === "" ? null : v;
-      if (v !== null && !f.options!.includes(String(v))) throw new ProcValidationError(`Select a valid ${f.label}.`);
+      if (f.key === "service") {
+        v = typeof v === "string" ? v.trim() : null;
+        if (!v || v.length > 60 || /[\x00-\x1f\x7f]/.test(v)) throw new ProcValidationError(`Enter a valid ${f.label} of up to 60 characters.`);
+      } else { if (v !== null && !f.options!.includes(String(v))) throw new ProcValidationError(`Select a valid ${f.label}.`); }
     } else {
       v = v === undefined || v === null ? "" : String(v).trim();
       if ((v as string).length > (f.max ?? 4000)) throw new ProcValidationError(`${f.label} is too long.`);

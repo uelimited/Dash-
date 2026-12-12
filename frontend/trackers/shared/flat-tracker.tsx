@@ -1,4 +1,5 @@
 "use client";
+import ServicePicker from "./service-picker";
 import TrackerExcel from "./tracker-excel";
 import { validateFlat } from "./flat";
 // Sheet page for flat trackers (Drawing, WMS …). Same look and behaviour as the TDS / Procurement sheets:
@@ -107,6 +108,7 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
   },[data]);
 
   const items=data?.items??[];
+  const serviceOptions=[...new Set([...(servicePick?.options??[]),...items.map(item=>String(item[config.lead.service]??"")).filter(Boolean)])];
   itemsRef.current=items;
   const asOf=today();
   // S. No. is the row's place in the sheet, so it always runs 1, 2, 3 … with no gaps after a delete.
@@ -220,7 +222,7 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
     <div className="register-dashboard">
       <div className="register-scope">
         <div className="register-scope-options">
-          {config.picks.filter(p=>p.label!==chart.statusPick).map(p=><label key={p.label}><span>{p.label}</span><select aria-label={`${p.label} filter`} value={picks[p.label]??""} onChange={e=>setPicks(x=>({...x,[p.label]:e.target.value}))}><option value="">All {plural(p.label)}</option>{p.options.map(o=><option key={o}>{o}</option>)}</select></label>)}
+          {config.picks.filter(p=>p.label!==chart.statusPick).map(p=><label key={p.label}><span>{p.label}</span><select aria-label={`${p.label} filter`} value={picks[p.label]??""} onChange={e=>setPicks(x=>({...x,[p.label]:e.target.value}))}><option value="">All {plural(p.label)}</option>{(p===servicePick?serviceOptions:p.options).map(o=><option key={o}>{o}</option>)}</select></label>)}
           <label><span>Status</span><select aria-label="Status filter" value={status} onChange={e=>setStatus(e.target.value)}><option value="">All statuses</option>{chart.statuses.map(x=><option key={x.key} value={x.key}>{x.label}</option>)}<option value={ALL_DONE}>All {chart.doneLabel}</option></select></label>
           {filtered&&<button className="clear-filters" onClick={clear}>Clear all filters</button>}
         </div>
@@ -229,7 +231,7 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
       <div className="register-charts">
         <StatusRing title={chart.statusTitle} subtitle={`${scope.length} ${config.noun}s · ${service||"all"}`} statuses={chart.statuses} items={scope} statusOf={chart.statusOf}
           done={chart.done} doneLabel={chart.doneLabel} active={status} onPick={flip} onAll={()=>setStatus("")} allKey={ALL_DONE} foot={chart.doneFoot}/>
-        {servicePick&&<ServiceBars title={chart.serviceTitle} subtitle={`Filtered items · select a status segment`} services={servicePick.options} statuses={chart.statuses} items={scope}
+        {servicePick&&<ServiceBars title={chart.serviceTitle} subtitle={`Filtered items · select a status segment`} services={serviceOptions} statuses={chart.statuses} items={scope}
           serviceOf={v=>String(v[config.lead.service]??"")} statusOf={chart.statusOf} done={chart.done} doneLabel={chart.doneLabel.replace(/^./,c=>c.toUpperCase())} service={service}
           onService={v=>setService(service===v?"":v)} onSegment={(svc,st)=>{setService(svc);setStatus(st);}} onAll={()=>{setService("");setStatus("");}} foot="Bars follow the other filters and search"/>}
       </div>
@@ -298,7 +300,7 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
 
     {more&&<Popover anchor={more.anchor} width={400} title={more.title} onClose={()=>setMore(null)}><div className="tdt-more-body">{more.body}</div></Popover>}
 
-    {editing&&data.project&&<Editor config={config} projectId={data.project.id} editing={editing} canEdit={canEdit} asOf={asOf} send={send} onClose={()=>setEditing(null)}
+    {editing&&data.project&&<Editor serviceOptions={serviceOptions} config={config} projectId={data.project.id} editing={editing} canEdit={canEdit} asOf={asOf} send={send} onClose={()=>setEditing(null)}
       onDelete={editing.item?()=>{const item=editing.item!;setEditing(null);setDeleting(item);}:undefined}
       onSaved={(item,msg)=>{
         if(editing.item)undo.push(savedStep(saveCtx,`edit of ${config.docOf(toInput(fields,item))}`,[{id:item.id,item:toInput(fields,editing.item)}]));
@@ -306,7 +308,7 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
   </div></MoreContext.Provider>;
 }
 
-function Editor({config,projectId,editing,canEdit,asOf,send,onClose,onSaved,onDelete}:{onDelete?:()=>void;config:FlatConfig;projectId:string;editing:{item:FlatItem|null;input:FlatValues};canEdit:boolean;asOf:string;send:(m:string,b:unknown)=>Promise<any>;onClose:()=>void;onSaved:(item:FlatItem,msg:string)=>void}){
+function Editor({serviceOptions,config,projectId,editing,canEdit,asOf,send,onClose,onSaved,onDelete}:{serviceOptions:readonly string[];onDelete?:()=>void;config:FlatConfig;projectId:string;editing:{item:FlatItem|null;input:FlatValues};canEdit:boolean;asOf:string;send:(m:string,b:unknown)=>Promise<any>;onClose:()=>void;onSaved:(item:FlatItem,msg:string)=>void}){
   const [form,setForm]=useState<FlatValues>({...editing.input});
   const [busy,setBusy]=useState(false),[error,setError]=useState("");
   const isNew=!editing.item,readOnly=!canEdit;
@@ -340,7 +342,7 @@ function Editor({config,projectId,editing,canEdit,asOf,send,onClose,onSaved,onDe
                 const wide=f.kind==="longtext"||f.key===config.lead.title;
                 if(f.kind==="bool")return <label key={f.key} className="tdt-check"><input type="checkbox" checked={!!v} onChange={e=>set(f.key,e.target.checked)}/><span>{f.label}</span></label>;
                 return <label key={f.key} className={wide?"wide":""}><span>{f.label}{f.required&&" *"}</span>
-                  {f.kind==="select"?<select value={v??""} onChange={e=>set(f.key,e.target.value||null)}>{!f.required&&<option value="">—</option>}{f.options!.map(o=><option key={o}>{o}</option>)}</select>
+                  {f.key===config.lead.service?<ServicePicker value={String(v??"")} options={serviceOptions} label={config.lead.serviceLabel} onChange={value=>set(f.key,value)}/>:f.kind==="select"?<select value={v??""} onChange={e=>set(f.key,e.target.value||null)}>{!f.required&&<option value="">—</option>}{f.options!.map(o=><option key={o}>{o}</option>)}</select>
                   :f.kind==="longtext"?<textarea rows={3} value={v??""} maxLength={f.max} onChange={e=>set(f.key,e.target.value)}/>
                   :f.kind==="date"?<input type="date" value={v??""} max={dateMax(f.label)} onChange={e=>set(f.key,e.target.value||null)}/>
                   :f.kind==="int"?<input type="number" min={0} step={1} value={v??""} onChange={e=>set(f.key,e.target.value===""?null:Number(e.target.value))}/>

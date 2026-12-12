@@ -9,7 +9,7 @@ function acceptsGzip(request: Request) {
   });
 }
 
-export async function forwardToPython(request: Request, route: 'workspace' | 'tds-import' | 'project-documents' | `trackers/${'tds' | 'procurement' | 'drawing' | 'wms'}`) {
+export async function forwardToPython(request: Request, route: 'workspace' | 'tds-import' | 'project-documents' | 'employee-directory' | `trackers/${'tds' | 'procurement' | 'drawing' | 'wms'}`) {
   const error = (message: string, status: number) => Response.json({ error: message }, {
     status, headers: { 'Cache-Control': 'private, no-store' },
   });
