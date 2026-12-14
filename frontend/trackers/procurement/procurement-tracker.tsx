@@ -5,6 +5,7 @@ import { PROC_FIELDS as EXPORT_FIELDS } from "./schema";
 import type {overviewTrackerScope} from "@/lib/tracker";
 import {useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from "react";
 import {Plus,X,Trash2,Pencil,Check,Truck,ChevronDown,ChevronRight,Link2} from "lucide-react";
+import {FinalMakePicker} from "../shared/final-make-picker";
 import {tenderMakeOptions} from "../tds/schema";
 import {fixChoices} from "../tds/schema";
 import {PROC_FIELDS,PROC_SECTIONS,PROC_SERVICES,FIXES,STAGES,MAX_LOTS,MILESTONES,fieldOf,lotLabel,newLot,emptyItem,countItems,
@@ -417,7 +418,7 @@ function CellPopover({pop,value,tds,mutate,onClose}:{pop:Pop;value:ProcItemInput
     <LotsEditor value={value} onChange={change=>mutate(change)}/>
     <div className="tdt-pop-foot"><span className="tdt-spacer"/><button className="tdt-secondary small" onClick={onClose}>Done</button></div>
   </Popover>;
-  if(pop.kind==="finalMake")return <FinalMakePopover anchor={pop.anchor} value={value} tds={tds} onClose={onClose} onApply={make=>{mutate(v=>({...v,finalMake:make}));onClose();}}/>;
+  if(pop.kind==="finalMake")return <FinalMakePicker key={pop.itemId} anchor={pop.anchor} value={value.finalMake} tenderMakes={value.tenderMakes} proposedMakes={tds?.makes} onClose={onClose} onApply={make=>{mutate(v=>({...v,finalMake:make}));onClose();}}/>;
   const f=fieldOf(pop.kind),key=pop.kind;
   if(f.kind==="select"){
     const current=value[key] as string|null;
@@ -426,33 +427,6 @@ function CellPopover({pop,value,tds,mutate,onClose}:{pop:Pop;value:ProcItemInput
     </Popover>;
   }
   return <ValuePopover anchor={pop.anchor} title={f.label} kind={f.kind as "text"|"longtext"|"int"|"qty"|"money"} max={f.max} value={value[key]} onClose={onClose} onApply={next=>{mutate(v=>({...v,[key]:next}));onClose();}}/>;
-}
-
-/** Final make: pick one of the TDS-proposed makes or the tender makes, or type another. */
-function FinalMakePopover({anchor,value,tds,onApply,onClose}:{anchor:DOMRect;value:ProcItemInput;tds?:TdsLink;onApply:(make:string)=>void;onClose:()=>void}){
-  const groups=useMemo(()=>{
-    const list=tenderMakeOptions(value.tenderMakes);
-    return tds?.makes.length?[{label:"Proposed in TDS",makes:tds.makes},...list]:list;
-  },[value.tenderMakes,tds]);
-  const known=groups.some(g=>g.makes.includes(value.finalMake));
-  const [picked,setPicked]=useState(known?value.finalMake:"");
-  const [other,setOther]=useState(known?"":value.finalMake);
-  const result=other.trim()||picked;
-  return <Popover anchor={anchor} width={330} title="Final make" onClose={onClose}>
-    <div className="tdt-makes-list">
-      {!groups.length&&<p className="tdt-pop-hint">No makes listed in Tender Makes. Type the make below.</p>}
-      {groups.map((g,i)=><div key={i} className="tdt-makes-group">{g.label&&<div className="tdt-makes-label">{g.label}</div>}
-        {g.makes.map(m=><label key={m}><input type="radio" name="final-make" checked={!other.trim()&&picked===m} onChange={()=>{setPicked(m);setOther("");}}/>{m}</label>)}
-      </div>)}
-      <div className="tdt-makes-group"><div className="tdt-makes-label">Other</div>
-        <input className="tdt-other prt-other" value={other} onChange={e=>setOther(e.target.value)} placeholder="Type make name" maxLength={200}/></div>
-    </div>
-    <div className="tdt-pop-foot">
-      {value.finalMake&&<button className="tdt-link" onClick={()=>onApply("")}>Clear</button>}
-      <span className="tdt-spacer"/><button className="tdt-secondary small" onClick={onClose}>Cancel</button>
-      <button className="tdt-primary small" disabled={!result} onClick={()=>onApply(result)}>Apply</button>
-    </div>
-  </Popover>;
 }
 
 /** Table of delivery lots; edits apply immediately to the row (saved with the Save bar or the drawer). */

@@ -3,13 +3,14 @@ import ServicePicker from "../shared/service-picker";
 import TrackerExcel from "../shared/tracker-excel";
 import type {overviewTrackerScope} from "@/lib/tracker";
 import {useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from "react";
-import {Plus,X,Trash2,Pencil,ChevronRight,SlidersHorizontal,MessageSquarePlus,Check} from "lucide-react";
+import {Plus,X,Trash2,Pencil,ChevronDown,ChevronRight,SlidersHorizontal,MessageSquarePlus,Check} from "lucide-react";
 import {tdsColors} from "@/lib/chart-palette";
 import {pct} from "@/lib/project";
 import {TRACKER_STATUS} from "@/lib/tracker-overview-rows";
 import {TDS_FIELDS,TDS_SERVICES,TDS_STATUSES,NOT_SUBMITTED,INSTALLATION_PRIORITIES,PRIORITIES,MAX_REVISIONS,fixChoices,
   latestRevision,latestStatus,countItems,revisionLabel,newRevision,emptyItem,tenderMakeOptions,
   type TdsItem,type TdsItemInput,type TdsPayload,type TdsRevision,type TdsStatus} from "./schema";
+import {FinalMakePicker} from "../shared/final-make-picker";
 import {today,fmtDate,same,request,MoreContext,Clamp,DatePick,Stat,Drop,Blank,Pick,Popover,Confirm,SheetToolbar,SheetActions,SheetHeading,SheetColumnLinks,useSheetPage,scrollToSheetGroup,useUndo,useFullScreen,draftStep,savedStep} from "../shared/sheet-ui";
 import "../shared/sheet.css";
 import "../procurement/procurement-tracker.css";
@@ -234,8 +235,8 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
                   <td className="tdt-c-doc tdt-mono">{v.documentNo}</td>
                   <td className="tdt-c-qty tdt-num"><Clamp title="Quantity" lines={2}>{v.quantity}</Clamp></td><td>{v.unit}</td>
                   <td className="tdt-c-makes tdt-pre"><Clamp title="Tender makes" lines={2}>{v.tenderMakes}</Clamp></td>
-                  <td className={`tdt-c-makes tdt-edit${dirtyField(item,v,x=>x.finalMake)}`}>
-                    {canEdit?<button className="tdt-cellbtn" {...trigger("makes",item,`Choose final make for ${v.documentNo}`)}>{v.finalMake||<span className="tdt-add">Select make</span>}</button>:v.finalMake||"—"}
+                  <td className={`tdt-c-makes tdt-edit${dirtyField(item,v,x=>x.finalMake)}${canEdit?" tdt-fill":""}`}>
+                    {canEdit?<button className="tdt-cellbtn" {...trigger("makes",item,`Choose final make for ${v.documentNo}`)}><span>{v.finalMake||<span className="tdt-add">Select make</span>}</span><ChevronDown size={13} className="tdt-cell-hint"/></button>:v.finalMake||"—"}
                   </td>
                   <td>{v.installationPriority??<span className="tdt-zero">—</span>}</td>
                   <td>{v.priority?<span className={`tdt-prio p${v.priority}`}>{v.priority}</span>:<span className="tdt-zero">—</span>}</td>
@@ -382,7 +383,7 @@ function CellPopover({pop,item,value,mutate,canEdit,onClose}:{pop:Pop;item:TdsIt
       </Popover>;
     }
     case "makes":
-      return <FinalMakePopover key={item.id} anchor={pop.anchor} value={value} onClose={onClose}
+      return <FinalMakePicker key={item.id} anchor={pop.anchor} value={value.finalMake} tenderMakes={value.tenderMakes} proposedMakes={value.proposedMakes} onClose={onClose}
         onApply={finalMake=>{mutate(v=>({...v,finalMake}));onClose();}}/>;
     case "remarks":
       return <RemarksPopover anchor={pop.anchor} value={value.remarks} onClose={onClose} onApply={text=>{mutate(v=>({...v,remarks:text}));onClose();}} key={item.id}/>;
@@ -408,21 +409,6 @@ function RemarksPopover({anchor,value,onApply,onClose}:{anchor:DOMRect;value:str
 /** Choose 1–2 makes from the tender list, or type one under "Others". */
 function makeOptions(value:TdsItemInput){
   return [...new Set([...value.proposedMakes,...tenderMakeOptions(value.tenderMakes).flatMap(group=>group.makes)])];
-}
-
-function FinalMakePopover({anchor,value,onApply,onClose}:{anchor:DOMRect;value:TdsItemInput;onApply:(make:string)=>void;onClose:()=>void}){
-  const [make,setMake]=useState(value.finalMake);
-  return <Popover anchor={anchor} width={330} title="Final Make" onClose={onClose}>
-    <input className="tdt-other" aria-label="Final Make" list="tds-cell-make-options" maxLength={200}
-      value={make} onChange={e=>setMake(e.target.value)} placeholder="Choose or type a make" autoFocus/>
-    <datalist id="tds-cell-make-options">{makeOptions(value).map(option=><option key={option} value={option}/>)}</datalist>
-    <div className="tdt-pop-foot">
-      {value.finalMake&&<button type="button" className="tdt-link" onClick={()=>onApply("")}>Clear</button>}
-      <span className="tdt-spacer"/>
-      <button type="button" className="tdt-secondary small" onClick={onClose}>Cancel</button>
-      <button type="button" className="tdt-primary small" onClick={()=>onApply(make.trim())}>Apply</button>
-    </div>
-  </Popover>;
 }
 
 function Editor({serviceOptions,projectId,editing,canEdit,onClose,onSaved,onDelete}:{serviceOptions:readonly string[];projectId:string;editing:{item:TdsItem|null;input:TdsItemInput};canEdit:boolean;onClose:()=>void;onSaved:(item:TdsItem,msg:string)=>void;onDelete?:()=>void}){
