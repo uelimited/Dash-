@@ -199,7 +199,7 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
     }
     const f=fieldOf(c.key!),value=r.v[f.key];
     const empty=value===null||value===""||value===false;
-    const display=c.show?c.show(r.v):f.kind==="date"?fmtDate(value as string|null):f.kind==="longtext"?<span className="tdt-pre tdt-lines">{String(value??"")}</span>:String(value??"");
+    const display=c.show?c.show(r.v):f.kind==="date"?(fmtDate(value as string|null)||"—"):f.kind==="longtext"?<span className="tdt-pre tdt-lines">{String(value??"")}</span>:String(value??"");
     const cls=`${c.cls??""} tdt-edit${isDirty(r,f.key)?" tdt-dirty":""}`;
     // The item's own details (first column group: drawing / method statement) are changed only from the Edit drawer.
     if(!canEdit||f.group===fields[0].group)return <td key={id} className={c.cls??""}>{empty&&f.kind!=="bool"?<span className="tdt-zero">—</span>:f.kind==="longtext"?<Clamp title={f.label}><span className="tdt-pre">{String(value)}</span></Clamp>:display}</td>;
@@ -270,7 +270,7 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
           </table>
           {!shown.length&&<div className="tdt-none">{items.length ? "No items match these filters." : config.emptyTitle}</div>}
         </div>
-        <TrackerExcel name={data.project?.code + " - " + config.heading} columns={fields} rows={items}
+        <TrackerExcel name={data.project?.code + " - " + config.heading} columns={fields.filter(f=>!config.hidden?.includes(f.key))} rows={items}
           importer={canEdit&&config.api.endsWith("/trackers/wms") ? {
             parse: row=>validateFlat(fields,row,"method statement"),
             save: async item=>{await send("POST",{projectId,item});},

@@ -48,7 +48,7 @@ function asTds(project: Project, row: Row, position: number): TdsItem {
   return identity(project, row, position, {
     ...emptyTds(), ...extra, service: extra.service ?? serviceForTrade(row.trade) ?? row.trade ?? 'FPS', documentNo: documentNo(row),
     description: row.name, quantity: row.qty == null ? extra.quantity ?? '' : String(row.qty),
-    unit: row.unit || '', tenderMakes: extra.tenderMakes ?? row.trackerTenderMakes ?? '', priority: row.trackerPriority ?? extra.priority ?? null,
+    unit: row.unit || '', finalMake: row.make || '', tenderMakes: extra.tenderMakes ?? row.trackerTenderMakes ?? '', priority: row.trackerPriority ?? extra.priority ?? null,
     leadTimeDays: row.trackerLeadTimeDays ?? extra.leadTimeDays ?? null, remarks: row.tdsNotes ?? extra.remarks ?? '', revisions,
   }) as TdsItem;
 }
@@ -119,7 +119,7 @@ function applyValues(project: Project, row: Row, kind: Kind, raw: unknown) {
   };
   if ('revisions' in input) {
     const revision = latestRevision(input);
-    return { ...material, trackerTds: input, tdsNotes: input.remarks, revision: `R${revision?.revision ?? 0}`,
+    return { ...material, trackerTds: input, make: typeof (raw as {finalMake?: unknown})?.finalMake === 'string' ? input.finalMake : row.make ?? '', tdsNotes: input.remarks, revision: `R${revision?.revision ?? 0}`,
       tds: revision?.status === (tdsStatuses[row.tds] ?? null) && row.tds ? row.tds : revision?.status ? canonicalTds[revision.status] : revision?.submissionDate ? 'Under review' : 'Not started',
       submissionDue: revision?.targetDate ?? '', submitted: revision?.submissionDate ?? '', reply: revision?.replyDate ?? '' };
   }

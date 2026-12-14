@@ -31,7 +31,7 @@ type Mutate=(change:(v:TdsItemInput)=>TdsItemInput)=>void;
 const ALL_APPROVALS="All approvals";
 const SUMMARY_GROUPS = [
   { name: "Document", span: 3 },
-  { name: "Makes", span: 2 },
+  { name: "Makes", span: 3 },
   { name: "Priority", span: 2 },
   { name: "Latest submission", span: 4 },
 ] as const;
@@ -224,8 +224,8 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
               </tr>
               <tr className="prt-cols">
               <th className="tdt-c-sno tdt-sticky">S. No.</th><th className="tdt-c-svc tdt-sticky">Service</th><th className="tdt-c-desc tdt-sticky">Description</th>
-              <th className="tdt-c-doc">Document No.</th><th>Quantity</th><th>Unit</th><th className="tdt-c-makes">Tender Makes</th><th className="tdt-c-makes">Proposed Makes</th>
-              <th>Installation Priority</th><th>Priority</th><th>Lead Time (Days)</th><th className="tdt-c-status">Latest Status</th><th className="tdt-c-dates">Target Date</th><th className="tdt-c-dates">Latest Submission Date</th>
+              <th className="tdt-c-doc">Document No.</th><th>Quantity</th><th>Unit</th><th className="tdt-c-makes">Tender Makes</th><th className="tdt-c-makes">Proposed Makes</th><th className="tdt-c-makes">Final Make</th>
+              <th>Installation Priority</th><th>Priority</th><th>Lead Time (Days)</th><th className="tdt-c-status">Latest Status</th><th className="tdt-c-dates">Latest Submission Date</th>
               <th className="tdt-c-dates">Reply Date</th><th className="tdt-c-comment">Comment</th>
              <th>PO Status</th><th className="tdt-c-comment">Remarks</th>
             </tr></thead>
@@ -243,22 +243,24 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
                   <td className={`tdt-c-makes tdt-edit${dirtyField(item,v,x=>x.proposedMakes)}`}>
                     {canEdit?<button className="tdt-cellbtn" {...trigger("makes",item,`Choose proposed makes for ${v.documentNo}`)}><Makes list={v.proposedMakes}/></button>:<Makes list={v.proposedMakes}/>}
                   </td>
+                  <td className="tdt-c-makes">{v.finalMake || "—"}</td>
                   <td>{v.installationPriority??<span className="tdt-zero">—</span>}</td>
                   <td>{v.priority?<span className={`tdt-prio p${v.priority}`}>{v.priority}</span>:<span className="tdt-zero">—</span>}</td>
                   <td className="tdt-num">{v.leadTimeDays??""}</td>
                   <td className={`tdt-edit${dirtyField(item,v,x=>latestStatus(x))}`}><Drop canEdit={canEdit} props={trigger("status",item,`Set latest status for ${v.documentNo}`)}><Status value={s}/></Drop></td>
-                  {(["targetDate","submissionDate","replyDate"] as const).map(key=>{
+
+                  {(["submissionDate","replyDate"] as const).map(key=>{
                     const list=[...withLatest(v)].sort((a,b)=>a.revision-b.revision),last=list.at(-1)?.revision;
                     return <td key={key} className={`tdt-c-dates tdt-edit${dirtyField(item,v,x=>x.revisions.map(r=>r[key]))}`}>
                       <div className="tdt-iconcell">
-                        <RevList list={list.map(r=>({n:r.revision,text:fmtDate(r[key])||"—",old:r.revision!==last,late:key==="targetDate"&&late&&r.revision===last}))}
+                        <RevList list={list.filter(r=>r[key]).map(r=>({n:r.revision,text:fmtDate(r[key]),old:r.revision!==last}))}
                           onPick={(n,el)=>openPop("revInfo",item,el,n)} label={n=>`${revisionLabel(n)} details for ${v.documentNo}`}/>
-                        {canEdit&&key!=="replyDate"&&<DatePick max={key==="targetDate"?undefined:asOf} label={`${key==="targetDate"?"Set target date":"Set submission date"} for ${v.documentNo}`} onPick={date=>mutate(item)(x=>applyDate(x,toInput(item),key,date))}/>}
+                        {canEdit&&key!=="replyDate"&&<DatePick max={asOf} label={`Set submission date for ${v.documentNo}`} onPick={date=>mutate(item)(x=>applyDate(x,toInput(item),key,date))}/>}
                       </div></td>;
                   })}
                   <td className={`tdt-c-comment tdt-edit${dirtyField(item,v,x=>x.revisions.map(r=>r.comment))}`}>
                     <div className="tdt-iconcell">
-                      <RevList list={comments.map(r=>({n:r.revision,text:r.comment||"—"}))}
+                      <RevList list={comments.filter(r=>r.comment.trim()).map(r=>({n:r.revision,text:r.comment}))}
                         onPick={(n,el)=>openPop("revComment",item,el,n)} label={n=>`${revisionLabel(n)} comment for ${v.documentNo}`}/>
                       {canEdit&&<button className="tdt-cellicon" {...trigger("comment",item,`Comments for ${v.documentNo}`)}><MessageSquarePlus size={14}/></button>}
                     </div></td>
@@ -277,7 +279,7 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
         <TrackerExcel name={data.project?.code + " - TDS tracker"}
           columns={[...TDS_FIELDS,{key:"revisionHistory",label:"Revision history"},{key:"poStatus",label:"PO Status"}]}
           rows={items.map(item=>({...item,revisionHistory:item.revisions.map(revision=>[
-            revisionLabel(revision.revision),revision.targetDate,revision.submissionDate,revision.replyDate,revision.status,revision.comment,
+            revisionLabel(revision.revision),revision.submissionDate,revision.replyDate,revision.status,revision.comment,
           ].filter(Boolean).join(" | ")).join("\n"),poStatus:data.procurementStatuses?.[item.documentNo.trim().toLowerCase()]}))}/>
       </section>
     </div>
@@ -322,6 +324,7 @@ function Makes({list}:{list:string[]}){return list.length?<span className="tdt-m
 /** R0, R1 … entries. With onPick, each entry is clickable (shows that revision's details). */
 function RevList({list,onPick,label}:{list:{n:number;text:string;late?:boolean;old?:boolean}[];onPick?:(n:number,el:HTMLElement)=>void;label?:(n:number)=>string}){
   const [expanded,setExpanded]=useState(false);
+  if (!list.length) return <span className="tdt-zero">—</span>;
   const canExpand=list.length>2||list.some(revision=>revision.text.length>90);
   const visible=expanded?list:list.slice(0,2);
   return <div className="tdt-clamp-wrap">
@@ -356,7 +359,6 @@ function CellPopover({pop,item,value,procMake,mutate,canEdit,onClose}:{pop:Pop;i
       if(!revision)return null;
       const edit=(patch:Partial<TdsRevision>)=>mutate(current=>setRevision(current,revision.revision,patch));
       const dateFields=[
-        {key:"targetDate",label:"Target date"},
         {key:"submissionDate",label:"Submission date",max:today()},
         {key:"replyDate",label:"Reply date",max:today()},
       ] as const;
@@ -476,6 +478,7 @@ function Editor({serviceOptions,projectId,editing,canEdit,procMakes,onClose,onSa
                 <button type="button" className="tdt-makes-field" data-pop-trigger onClick={e=>{const r=e.currentTarget.getBoundingClientRect();setMakes(m=>m?null:r);}}><Makes list={form.proposedMakes}/><ChevronDown size={14}/></button></div>;
               return <label key={f.key} className={wide?"wide":""}><span>{f.label}{f.required&&" *"}</span>
                 {f.key==="service"?<ServicePicker value={String(v??"")} options={serviceOptions} label="Service" onChange={value=>set(f.key,value)}/>:f.kind==="select"?<select value={v??""} onChange={e=>set(f.key,e.target.value||null)}>{!f.required&&<option value="">—</option>}{(f.key==="installationPriority"?fixChoices(v):f.options!).map(o=><option key={o}>{o}</option>)}</select>
+                :f.key==="finalMake"?<><input list="tds-final-make-options" maxLength={200} value={v??""} onChange={e=>set(f.key,e.target.value)}/><datalist id="tds-final-make-options">{[...new Set([...form.proposedMakes,...tenderMakeOptions(form.tenderMakes).flatMap(group=>group.makes)])].map(make=><option key={make} value={make}/>)}</datalist></>
                 :f.kind==="longtext"?<textarea rows={3} value={v??""} onChange={e=>set(f.key,e.target.value)}/>
                 :<input type={f.kind==="number"?"number":"text"} min={f.kind==="number"?0:undefined} value={v??""} onChange={e=>set(f.key,f.kind==="number"?(e.target.value===""?null:Number(e.target.value)):e.target.value)}/>}
               </label>;
@@ -484,7 +487,6 @@ function Editor({serviceOptions,projectId,editing,canEdit,procMakes,onClose,onSa
           <div className="tdt-rev-head"><h3>Revisions</h3>{!readOnly&&next<MAX_REVISIONS&&<button type="button" className="tdt-link" onClick={()=>setForm(addRevision)}><Plus size={13}/>Add {revisionLabel(next)}</button>}</div>
           {withLatest(form).map(r=><div key={r.revision} className="tdt-rev">
             <strong>{revisionLabel(r.revision)}</strong>
-            <label><span>Target date</span><input type="date" value={r.targetDate??""} onChange={e=>setRev(r.revision,{targetDate:e.target.value||null})}/></label>
             <label><span>Submission date</span><input type="date" max={today()} value={r.submissionDate??""} onChange={e=>setRev(r.revision,{submissionDate:e.target.value||null})}/></label>
             <label><span>Status</span><select value={r.status??""} onChange={e=>setRev(r.revision,{status:(e.target.value||null) as TdsStatus|null})}><option value="">{NOT_SUBMITTED}</option>{TDS_STATUSES.map(s=><option key={s}>{s}</option>)}</select></label>
             <label><span>Reply date</span><input type="date" max={today()} value={r.replyDate??""} onChange={e=>setRev(r.revision,{replyDate:e.target.value||null})}/></label>

@@ -47,7 +47,7 @@ const stageMatch=(v:ProcItemInput,stage:string)=>stage===ORDERED?isOrdered(v)
   :stage.startsWith("m:")?!!PROGRESS.find(p=>p.key===stage)?.done(v):stageOf(v)===stage;
 /** Column groups that fold into one summary column; click the group header to open them. */
 const FOLDING=["RFQ","Comparison","PO / LOI","Site indent","Manufacturing","Delivery"];
-const FOLD_HINT:Record<string,string>={"RFQ":"Date · status · target","Comparison":"Date · status · target","PO / LOI":"Type · no. · date · value","Site indent":"No. · date · qty","Manufacturing":"Clearance · expected","Delivery":"Lots · delivered"};
+const FOLD_HINT:Record<string,string>={"RFQ":"Date · status","Comparison":"Date · status","PO / LOI":"Type · no. · date · value","Site indent":"No. · date · qty","Manufacturing":"Clearance · expected","Delivery":"Lots · delivered"};
 /** Service and first fix sent by a click on the project Overview (?trade=FPS&workStage=First fix). */
 function filtersFromLink():Filters{
   if(typeof window==="undefined")return noFilters;
@@ -207,7 +207,7 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
     const f=fieldOf(key),value=r.v[key],empty=value===null||value===""||display===""||display===null||display===undefined;
     const tdCls=`${cls} tdt-edit${dirtyCls(r,x=>x[key])}`;
     if(!canEdit)return <td key={key} className={tdCls}>{empty?none:display}</td>;
-    const body=empty?<Blank/>:<span>{display}</span>;
+    const body=empty?(f.kind==="date"?none:<Blank/>):<span>{display}</span>;
     if(f.kind==="date")return <td key={key} className={`${tdCls} tdt-fill`}><DateCellButton value={value as string|null} max={dateMax(f.label)} label={`Set ${f.label} for ${r.v.documentNo}`} onPick={d=>mutate(r.item)(v=>({...v,[key]:d}))}>{body}</DateCellButton></td>;
     return <td key={key} className={`${tdCls} tdt-fill`}><button className="tdt-cellbtn" {...trigger(key,r.item,`Edit ${f.label} for ${r.v.documentNo}`)}>
       {body}{f.kind==="select"?<ChevronDown size={13} className="tdt-cell-hint"/>:<Pencil size={12} className="tdt-cell-hint"/>}</button></td>;
@@ -238,11 +238,8 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
     {group:"RFQ",label:"RFQ Date",cls:"prt-c-date",cell:r=>field(r,"rfqDate",fmtDate(r.v.rfqDate),"prt-c-date")},
     {group:"RFQ",label:"Quotes Received (Nos)",cell:r=>field(r,"quotesReceived",r.v.quotesReceived,"tdt-num")},
     {group:"RFQ",label:"Status",cls:"prt-c-rfq",cell:r=>field(r,"rfqStatus",r.v.rfqStatus&&<span className={`prt-cmp ${r.v.rfqStatus==="Done"?"ok":"pend"}`}>{r.v.rfqStatus}</span>,"prt-c-rfq")},
-    {group:"RFQ",label:"Target Date",cls:"prt-c-date",cell:r=>field(r,"rfqTargetDate",r.v.rfqTargetDate&&<span className={!r.v.rfqDate&&r.v.rfqTargetDate<asOf?"prt-late":""}>{fmtDate(r.v.rfqTargetDate)}</span>,"prt-c-date")},
     {group:"Comparison",label:"Comparison Date",cls:"prt-c-date",cell:r=>field(r,"comparisonDate",fmtDate(r.v.comparisonDate),"prt-c-date")},
     {group:"Comparison",label:"Status",cls:"prt-c-cmp",cell:r=>field(r,"comparisonStatus",r.v.comparisonStatus&&<span className={`prt-cmp ${r.v.comparisonStatus==="Approved"?"ok":r.v.comparisonStatus==="Sent for Approval"?"sent":"prep"}`}>{r.v.comparisonStatus}</span>,"prt-c-cmp")},
-    {group:"Comparison",label:"Target Date",cls:"prt-c-date",cell:r=>field(r,"comparisonTargetDate",r.v.comparisonTargetDate&&<span className={!r.v.comparisonDate&&r.v.comparisonTargetDate<asOf?"prt-late":""}>{fmtDate(r.v.comparisonTargetDate)}</span>,"prt-c-date")},
-    {group:"PO / LOI",label:"Target Date",cls:"prt-c-date",cell:r=>field(r,"poTargetDate",r.v.poTargetDate&&<span className={poOverdue(r.v,asOf)?"prt-late":""}>{fmtDate(r.v.poTargetDate)}</span>,"prt-c-date")},
     {group:"PO / LOI",label:"Type",cell:r=>field(r,"orderType",r.v.orderType)},
     {group:"PO / LOI",label:"PO / LOI No.",cls:"prt-c-no",cell:r=>field(r,"poNo",r.v.poNo,"prt-c-no tdt-mono")},
     {group:"PO / LOI",label:"PO / LOI Date",cls:"prt-c-date",cell:r=>field(r,"poDate",fmtDate(r.v.poDate),"prt-c-date")},
@@ -269,7 +266,6 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
     case "RFQ":return small([v.rfqDate&&`RFQ ${fmtDate(v.rfqDate)}`,v.rfqStatus,v.rfqTargetDate&&<span className={!v.rfqDate&&v.rfqTargetDate<asOf?"prt-late":""}>Target {fmtDate(v.rfqTargetDate)}</span>]);
     case "Comparison":return small([v.comparisonDate&&`Comp. ${fmtDate(v.comparisonDate)}`,v.comparisonStatus,v.comparisonTargetDate&&<span className={!v.comparisonDate&&v.comparisonTargetDate<asOf?"prt-late":""}>Target {fmtDate(v.comparisonTargetDate)}</span>]);
     case "PO / LOI":return small([(v.orderType||v.poNo)&&[v.orderType,v.poNo].filter(Boolean).join(" "),v.poDate&&fmtDate(v.poDate),
-      !v.poDate&&v.poTargetDate&&<span className={poOverdue(v,asOf)?"prt-late":""}>Target {fmtDate(v.poTargetDate)}</span>,
       (v.orderQty!==null||v.orderValue!==null)&&[v.orderQty!==null&&`Qty ${fmtQty(v.orderQty)}`,v.orderValue!==null&&fmtMoney(v.orderValue)].filter(Boolean).join(" · ")]);
     case "Site indent":return small([v.indentNo,v.indentDate&&fmtDate(v.indentDate),v.indentQty!==null&&`Qty ${fmtQty(v.indentQty)}`]);
     case "Manufacturing":return small([v.mfgClearanceDate&&`Clearance ${fmtDate(v.mfgClearanceDate)}`,expectedDelivery(v)&&`Expected ${fmtDate(expectedDelivery(v))}`]);
@@ -361,7 +357,7 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
           {!shown.length&&<div className="tdt-none">{items.length ? "No items match these filters." : "No procurement items yet"}</div>}
         </div>
         <TrackerExcel name={data.project?.code + " - Procurement tracker"}
-          columns={EXPORT_FIELDS} rows={items}/>
+          columns={EXPORT_FIELDS.filter(f=>!["rfqTargetDate","comparisonTargetDate","poTargetDate"].includes(f.key))} rows={items}/>
       </section>
     </div>
 
@@ -398,8 +394,7 @@ function PackageSummary({rows,asOf,counts}:{rows:Row[];asOf:string;counts:Return
   const pct=(a:number,b:number)=>b?`${Math.round(a/b*100)}%`:"—";
   const totals=Object.fromEntries(MILESTONES.map(m=>[m.key,counts.byService.reduce((s,r)=>s+r.done[m.key],0)]));
   const fixRows=FIXES.map(f=>{const list=rows.map(r=>r.v).filter(v=>v.installationPriority===f);
-    const targets=list.map(v=>v.poTargetDate).filter((d):d is string=>!!d).sort();
-    return {f,total:list.length,target:targets[0]??null,po:list.filter(v=>v.poDate).length,full:list.filter(v=>stageOf(v)==="Fully Delivered").length,late:list.filter(v=>poOverdue(v,asOf)).length};});
+    return {f,total:list.length,po:list.filter(v=>v.poDate).length,full:list.filter(v=>stageOf(v)==="Fully Delivered").length,late:list.filter(v=>poOverdue(v,asOf)).length};});
   return <section className="tdt-card prt-summary">
     <div className="prt-summary-grid">
       <table>
@@ -410,8 +405,8 @@ function PackageSummary({rows,asOf,counts}:{rows:Row[];asOf:string;counts:Return
         </tbody>
       </table>
       <table>
-        <thead><tr><th>Priority</th><th>Items</th><th>PO / LOI target</th><th>Issued</th><th>Fully delivered</th><th>Overdue</th></tr></thead>
-        <tbody>{fixRows.map(r=><tr key={r.f}><th>{r.f}</th><td>{r.total}</td><td>{fmtDate(r.target)||"—"}</td><td>{r.po}</td><td>{r.full}</td><td className={r.late?"late":"zero"}>{r.late}</td></tr>)}</tbody>
+        <thead><tr><th>Priority</th><th>Items</th><th>Issued</th><th>Fully delivered</th><th>Overdue</th></tr></thead>
+        <tbody>{fixRows.map(r=><tr key={r.f}><th>{r.f}</th><td>{r.total}</td><td>{r.po}</td><td>{r.full}</td><td className={r.late?"late":"zero"}>{r.late}</td></tr>)}</tbody>
       </table>
     </div>
   </section>;

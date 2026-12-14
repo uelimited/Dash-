@@ -40,6 +40,7 @@ export type TdsItem = {
   quantity: string;              // free text: "120", "As per site", "Incl. in MS pipe rates"
   unit: string;
   tenderMakes: string;
+  finalMake: string;
   proposedMakes: string[];       // 1–2 makes chosen from the tender list, or typed under "Others"
   installationPriority: string | null;
   priority: string | null;
@@ -71,6 +72,7 @@ export const TDS_FIELDS: TdsField[] = [
   { key: "quantity", label: "Quantity", kind: "text", max: 100 },
   { key: "unit", label: "Unit", kind: "text", max: 30 },
   { key: "tenderMakes", label: "Tender Makes", kind: "longtext", max: 4000 },
+  { key: "finalMake", label: "Final Make", kind: "text", max: 200 },
   { key: "proposedMakes", label: "Proposed Makes", kind: "makes" },
   { key: "installationPriority", label: "Installation Priority", kind: "select", options: FIX_VALUES },
   { key: "priority", label: "Priority", kind: "select", options: PRIORITIES },
@@ -179,6 +181,6 @@ export function validateItemInput(input: any): TdsItemInput {
 }
 
 export const emptyItem = (): TdsItemInput => ({
-  sNo: null, service: "FPS", description: "", documentNo: "", quantity: "", unit: "", tenderMakes: "", proposedMakes: [],
+  sNo: null, service: "FPS", description: "", documentNo: "", quantity: "", unit: "", tenderMakes: "", proposedMakes: [], finalMake: "",
   installationPriority: null, priority: null, leadTimeDays: null, remarks: "", revisions: [newRevision(0)],
 });
