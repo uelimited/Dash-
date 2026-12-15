@@ -244,6 +244,7 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
     {group:"PO / LOI",label:"Type",cell:r=>field(r,"orderType",r.v.orderType)},
     {group:"PO / LOI",label:"PO / LOI No.",cls:"prt-c-no",cell:r=>field(r,"poNo",r.v.poNo,"prt-c-no tdt-mono")},
     {group:"PO / LOI",label:"PO / LOI Date",cls:"prt-c-date",cell:r=>field(r,"poDate",fmtDate(r.v.poDate),"prt-c-date")},
+    {group:"PO / LOI",label:"PO Reply Date",cls:"prt-c-date",cell:r=>field(r,"poReplyDate",fmtDate(r.v.poReplyDate),"prt-c-date")},
     {group:"PO / LOI",label:"Order Qty",cell:r=>field(r,"orderQty",fmtQty(r.v.orderQty),"tdt-num")},
     {group:"PO / LOI",label:"Value (₹, excl. GST)",cls:"prt-c-money",cell:r=>field(r,"orderValue",fmtMoney(r.v.orderValue),"prt-c-money tdt-num")},
     {group:"Site indent",label:"Indent No.",cls:"prt-c-no",cell:r=>field(r,"indentNo",r.v.indentNo,"prt-c-no tdt-mono")},

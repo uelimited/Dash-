@@ -58,6 +58,7 @@ export function ServiceBars<T>({title,subtitle,services,statuses,items,serviceOf
     <div className="chart-heading"><div><h2>{title}</h2><p>{subtitle}</p></div><span className="trade-total-label">{doneLabel} / total</span></div>
     {legend&&<div className="chart-key">{statuses.map(s=><span key={s.key}><Dot color={s.color}/>{s.label}</span>)}</div>}
     <div className="submission-trades">{services.map(svc=>{const list=items.filter(v=>serviceOf(v)===svc);
+      if(!list.length)return null;
       return <div key={svc} className={`submission-trade ${service===svc?"selected":service?"dimmed":""}`}>
         <button className="submission-trade-name" title={svc} aria-pressed={service===svc} onClick={()=>onService(svc)}>{svc}</button>
         <div className="submission-stack">{statuses.map(s=>{const n=list.filter(v=>statusOf(v)===s.key).length;

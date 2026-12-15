@@ -101,7 +101,7 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
   const rows=useMemo(()=>items.map((item,i)=>({item,v:drafts[item.id]??toInput(item),n:i+1})),[items,drafts]);
   const columnGroups = [
     {name:"Material",span:5},{name:"Priority",span:3},
-    {name:"TDS submissions",span:4},{name:"Procurement",span:1},{name:"Remarks",span:1},
+    {name:"TDS submissions",span:4},{name:"Procurement",span:2},{name:"Remarks",span:1},
   ];
   const asOf=today();
   const isOverdue=(v:TdsItemInput)=>{const r=latestRevision(v);return !!r?.targetDate&&r.targetDate<asOf&&!r.submissionDate&&!r.status;};
@@ -118,8 +118,9 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
   };
   const scopedRows=activeOverviewScope ? rows.filter(row=>activeOverviewScope.ids.has(row.item.id)) : rows;
   const shown=scopedRows.filter(({v})=>matches(v));
+  const servicesInTable=new Set(shown.map(({v})=>v.service));
   const sheetPage=useSheetPage(shown,JSON.stringify([filters,overviewFilterCleared]));
-  const scope=shown.map(row=>row.v);
+
   const ringItems=rows.map(row=>row.v);
   const ringCount=(key:string)=>ringItems.filter(v=>statusKey(v)===key).length;
   const ringApproved=ringItems.filter(isApproved).length;
@@ -194,12 +195,12 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
       <div className="register-charts">
         <section className="chart-card register-approval"><div className="chart-heading"><div><h2>Approval status</h2><p>{ringItems.length} submittals · all services</p></div><button className={`chart-filter-reset ${!filters.status?"active":""}`} onClick={()=>setFilters(f=>({...f,status:""}))}>All statuses</button></div>
           <div className="approval-layout"><button className="approval-ring ring-filter" aria-label={`Filter all approvals: ${ringApproved} of ${ringItems.length}`} aria-pressed={filters.status===ALL_APPROVALS} onClick={()=>toggle("status",ALL_APPROVALS)}><svg viewBox="0 0 180 180" aria-hidden="true"><circle cx="90" cy="90" r="70" fill="none" stroke="#f0f3f7" strokeWidth="17"/>{(()=>{let offset=0;return CHART_STATUSES.map(s=>{const count=ringCount(s.key),length=ringItems.length?count/ringItems.length*100:0,start=offset;offset+=length;return length>0?<circle key={s.key} cx="90" cy="90" r="70" fill="none" stroke={s.color} strokeWidth="17" pathLength="100" strokeDasharray={`${Math.max(0,length-(length===100?0:.8))} 100`} strokeDashoffset={-start} transform="rotate(-90 90 90)"><title>{`${s.label}: ${count} of ${ringItems.length}`}</title></circle>:null;});})()}</svg><span className="ring-label"><strong>{ringItems.length?`${pct(ringApproved,ringItems.length)}%`:"—"}</strong><span>approved</span></span></button>
-            <div className="approval-legend">{CHART_STATUSES.map(s=>{const count=ringCount(s.key);return <button key={s.key} className={filters.status===s.key?"chart-filter-active":""} aria-pressed={filters.status===s.key} aria-label={`Filter TDS ${s.label}: ${count}`} onClick={()=>toggle("status",s.key)}><i className="chart-dot" style={{background:s.color}}/><span>{s.label}</span><b>{count}</b><ChevronRight size={12}/></button>;})}</div></div>
+            <div className="approval-legend">{CHART_STATUSES.map(s=>{const count=ringCount(s.key);return <button key={s.key} className={filters.status===s.key?"chart-filter-active":""} aria-pressed={filters.status===s.key} aria-label={`Filter TDS ${s.label}: ${count} out of ${ringItems.length}`} onClick={()=>toggle("status",s.key)}><i className="chart-dot" style={{background:s.color}}/><span>{s.label}</span><b>{count}/{ringItems.length} · {pct(count,ringItems.length)}%</b><ChevronRight size={12}/></button>;})}</div></div>
           <div className="register-chart-foot"><span><b>{ringApproved} out of {ringItems.length}</b> approved, including comments</span><span>Select a status to filter rows</span></div>
         </section>
-        <section className="chart-card register-trades"><div className="chart-heading"><div><h2>Submissions by service</h2><p>Filtered items · select a status segment</p></div><span className="trade-total-label">Approved / total</span></div>
-          <div className="submission-trades">{serviceOptions.map(svc=>{const list=scope.filter(v=>v.service===svc);return <div key={svc} className={`submission-trade ${filters.service===svc?"selected":filters.service?"dimmed":""}`}><button className="submission-trade-name" aria-pressed={filters.service===svc} onClick={()=>setFilters(f=>({...f,service:f.service===svc?"":svc}))}>{svc}</button><div className="submission-stack">{CHART_STATUSES.map(s=>{const count=list.filter(v=>statusKey(v)===s.key).length;return count?<button key={s.key} title={`${svc} · ${s.label}: ${count}`} style={{width:`${count/list.length*100}%`,background:s.color}} aria-label={`${svc}, ${s.label}: ${count} submittals`} onClick={()=>setFilters(f=>({...f,service:svc,status:s.key}))}/>:null;})}</div><span>{list.filter(isApproved).length}<em>/{list.length}</em></span></div>;})}</div>
-          <div className="register-chart-foot"><span>Service bars follow the table filters</span><button onClick={()=>setFilters(f=>({...f,service:"",status:""}))}>All services<ChevronRight size={12}/></button></div>
+        <section className="chart-card register-trades"><div className="chart-heading"><div><h2>Submissions by service</h2><p>All submittals · select a status segment</p></div><span className="trade-total-label">Approved / total</span></div>
+          <div className="submission-trades">{serviceOptions.filter(svc=>servicesInTable.has(svc)).map(svc=>{const list=ringItems.filter(v=>v.service===svc),approved=list.filter(isApproved).length;return <div key={svc} className={`submission-trade ${filters.service===svc?"selected":filters.service?"dimmed":""}`}><button className="submission-trade-name" aria-pressed={filters.service===svc} onClick={()=>setFilters(f=>({...f,service:f.service===svc?"":svc}))}>{svc}</button><div className="submission-stack">{CHART_STATUSES.map(s=>{const count=list.filter(v=>statusKey(v)===s.key).length;return count?<button key={s.key} title={`${svc} · ${s.label}: ${count}/${list.length} (${pct(count,list.length)}%)`} style={{width:`${count/list.length*100}%`,background:s.color}} aria-label={`${svc}, ${s.label}: ${count} submittals`} onClick={()=>setFilters(f=>({...f,service:svc,status:s.key}))}/>:null;})}</div><span>{approved}<em>/{list.length}</em> · {pct(approved,list.length)}%</span></div>;})}</div>
+          <div className="register-chart-foot"><span>Percentages use each service’s total</span><button onClick={()=>setFilters(f=>({...f,service:"",status:""}))}>All services<ChevronRight size={12}/></button></div>
         </section>
       </div>
 
@@ -222,7 +223,7 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
               <th className="tdt-c-doc">Document No.</th><th>Quantity</th><th>Unit</th><th className="tdt-c-makes">Tender Makes</th><th className="tdt-c-makes">Final Make</th>
               <th>Installation Priority</th><th>Priority</th><th>Lead Time (Days)</th><th className="tdt-c-status">Latest Status</th><th className="tdt-c-dates">Latest Submission Date</th>
               <th className="tdt-c-dates">Reply Date</th><th className="tdt-c-comment">Comment</th>
-             <th>PO Status</th><th className="tdt-c-comment">Remarks</th>
+             <th>PO Status</th><th className="tdt-c-dates">PO Reply Date</th><th className="tdt-c-comment">Remarks</th>
             </tr></thead>
             <tbody>
               {sheetPage.visible.map(({item,v,n})=>{
@@ -230,8 +231,8 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
                 return <tr key={item.id} className={`${late?"tdt-late":""}${drafts[item.id]?" tdt-row-dirty":""}`}>
                   <td className="tdt-c-sno tdt-sticky"><div className="tdt-sno"><span>{n}</span>{canEdit&&<span className="tdt-row-actions">
                     <button onClick={()=>setEditing({item,input:v})} aria-label={`Edit ${v.documentNo}`} title="Edit"><Pencil size={12}/></button></span>}</div></td>
-                  <td className="tdt-c-svc tdt-sticky"><span className="tdt-svc">{v.service}</span></td>
-                  <td className="tdt-c-desc tdt-sticky"><Clamp title={v.documentNo} lines={2}>{v.description}</Clamp></td>
+                  <td className="tdt-c-svc tdt-sticky">{canEdit?<button type="button" className="tdt-cellbtn" aria-label={`Edit service for ${v.documentNo}`} onClick={()=>setEditing({item,input:v})}><span className="tdt-svc">{v.service}</span></button>:<span className="tdt-svc">{v.service}</span>}</td>
+                  <td className="tdt-c-desc tdt-sticky"><div className="tdt-iconcell"><Clamp title={v.documentNo} lines={2}>{v.description}</Clamp>{canEdit&&<button type="button" className="tdt-cellicon" aria-label={`Edit description for ${v.documentNo}`} onClick={()=>setEditing({item,input:v})}><Pencil size={13}/></button>}</div></td>
                   <td className="tdt-c-doc tdt-mono">{v.documentNo}</td>
                   <td className="tdt-c-qty tdt-num"><Clamp title="Quantity" lines={2}>{v.quantity}</Clamp></td><td>{v.unit}</td>
                   <td className="tdt-c-makes tdt-pre"><Clamp title="Tender makes" lines={2}>{v.tenderMakes}</Clamp></td>
@@ -247,9 +248,10 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
                     const list=[...withLatest(v)].sort((a,b)=>a.revision-b.revision),last=list.at(-1)?.revision;
                     return <td key={key} className={`tdt-c-dates tdt-edit${dirtyField(item,v,x=>x.revisions.map(r=>r[key]))}`}>
                       <div className="tdt-iconcell">
-                        <RevList list={list.filter(r=>r[key]).map(r=>({n:r.revision,text:fmtDate(r[key]),old:r.revision!==last}))}
+                        <RevList hideInitialLabel list={list.filter(r=>r[key]).map(r=>({n:r.revision,text:fmtDate(r[key]),old:r.revision!==last}))}
                           onPick={(n,el)=>openPop("revInfo",item,el,n)} label={n=>`${revisionLabel(n)} details for ${v.documentNo}`}/>
-                        {canEdit&&key!=="replyDate"&&<DatePick max={asOf} label={`Set submission date for ${v.documentNo}`} onPick={date=>mutate(item)(x=>applyDate(x,toInput(item),key,date))}/>}
+                        {canEdit&&<DatePick max={asOf} label={`Set ${key==="replyDate"?"reply":"submission"} date for ${v.documentNo}`} onPick={date=>mutate(item)(x=>
+                          key==="replyDate"?setRevision(x,latestRevision(x)?.revision??0,{replyDate:date}):applyDate(x,toInput(item),key,date))}/>}
                       </div></td>;
                   })}
                   <td className={`tdt-c-comment tdt-edit${dirtyField(item,v,x=>x.revisions.map(r=>r.comment))}`}>
@@ -259,6 +261,7 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
                       {canEdit&&<button className="tdt-cellicon" {...trigger("comment",item,`Comments for ${v.documentNo}`)}><MessageSquarePlus size={14}/></button>}
                     </div></td>
                   <td>{data?.procurementStatuses?.[v.documentNo.trim().toLowerCase()]??"—"}</td>
+                  <td className="tdt-c-dates">{fmtDate(data?.procurementReplyDates?.[v.documentNo.trim().toLowerCase()]??null)||"—"}</td>
                   <td className={`tdt-c-comment tdt-edit${dirtyField(item,v,x=>x.remarks)}`}>
                     <div className="tdt-iconcell">
                       <Clamp title="Remarks" lines={2}>{v.remarks?<span className="tdt-pre">{v.remarks}</span>:<span className="tdt-zero">—</span>}</Clamp>
@@ -271,10 +274,10 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
           {!shown.length&&<div className="tdt-none">{items.length ? "No submittals match these filters." : "No TDS items yet"}</div>}
         </div>
         <TrackerExcel name={data.project?.code + " - TDS tracker"}
-          columns={[...TDS_FIELDS.filter(f=>f.key!=="proposedMakes"),{key:"revisionHistory",label:"Revision history"},{key:"poStatus",label:"PO Status"}]}
+          columns={[...TDS_FIELDS.filter(f=>f.key!=="proposedMakes"),{key:"revisionHistory",label:"Revision history"},{key:"poStatus",label:"PO Status"},{key:"poReplyDate",label:"PO Reply Date"}]}
           rows={items.map(item=>({...item,revisionHistory:item.revisions.map(revision=>[
             revisionLabel(revision.revision),revision.submissionDate,revision.replyDate,revision.status,revision.comment,
-          ].filter(Boolean).join(" | ")).join("\n"),poStatus:data.procurementStatuses?.[item.documentNo.trim().toLowerCase()]}))}/>
+          ].filter(Boolean).join(" | ")).join("\n"),poStatus:data.procurementStatuses?.[item.documentNo.trim().toLowerCase()],poReplyDate:data.procurementReplyDates?.[item.documentNo.trim().toLowerCase()]}))}/>
       </section>
     </div>
 
@@ -315,7 +318,7 @@ function applyDate(v:TdsItemInput,original:TdsItemInput,key:"targetDate"|"submis
 function Status({value}:{value:TdsStatus|null}){return <span className={`tdt-status ${statusClass(value)}`}>{value??NOT_SUBMITTED}</span>;}
 /** Final make chosen in the Procurement tracker (same Document No.). */
 /** R0, R1 … entries. With onPick, each entry is clickable (shows that revision's details). */
-function RevList({list,onPick,label}:{list:{n:number;text:string;late?:boolean;old?:boolean}[];onPick?:(n:number,el:HTMLElement)=>void;label?:(n:number)=>string}){
+function RevList({list,onPick,label,hideInitialLabel=false}:{hideInitialLabel?:boolean;list:{n:number;text:string;late?:boolean;old?:boolean}[];onPick?:(n:number,el:HTMLElement)=>void;label?:(n:number)=>string}){
   const [expanded,setExpanded]=useState(false);
   if (!list.length) return <span className="tdt-zero">—</span>;
   const canExpand=list.length>2||list.some(revision=>revision.text.length>90);
@@ -324,8 +327,8 @@ function RevList({list,onPick,label}:{list:{n:number;text:string;late?:boolean;o
     <ul className="tdt-revlist">{visible.map(r=>{
       const text=!expanded&&r.text.length>90?r.text.slice(0,90)+"…":r.text;
       return <li key={r.n} className={r.late?"late":""}>
-        {onPick?<button type="button" className="tdt-revbtn" data-pop-trigger aria-label={label?.(r.n)} onClick={e=>onPick(r.n,e.currentTarget)}><b>{revisionLabel(r.n)}</b><span>{text}</span></button>
-          :<><b>{revisionLabel(r.n)}</b><span>{text}</span></>}
+        {onPick?<button type="button" className="tdt-revbtn" data-pop-trigger aria-label={label?.(r.n)} onClick={e=>onPick(r.n,e.currentTarget)}>{(!hideInitialLabel||r.n!==0)&&<b>{revisionLabel(r.n)}</b>}<span>{text}</span></button>
+          :<>{(!hideInitialLabel||r.n!==0)&&<b>{revisionLabel(r.n)}</b>}<span>{text}</span></>}
       </li>;
     })}</ul>
     {canExpand&&<button type="button" className="tdt-more" aria-expanded={expanded} onClick={()=>setExpanded(value=>!value)}>{expanded?"View less":"View more"}</button>}

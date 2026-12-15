@@ -52,6 +52,7 @@ export type ProcItem = {
   orderType: string | null;
   poNo: string;
   poDate: string | null;
+  poReplyDate: string | null;
   orderQty: number | null;
   orderValue: number | null;     // ₹, excl. GST
   indentNo: string;
@@ -101,6 +102,7 @@ export const PROC_FIELDS: ProcField[] = [
   { key: "orderType", label: "PO / LOI", short: "Type", kind: "select", options: ORDER_TYPES, section: "PO / LOI" },
   { key: "poNo", label: "PO / LOI No.", short: "No.", kind: "text", max: 100, section: "PO / LOI" },
   { key: "poDate", label: "PO / LOI Date", short: "Date", kind: "date", section: "PO / LOI" },
+  { key: "poReplyDate", label: "PO Reply Date", short: "Reply date", kind: "date", section: "PO / LOI" },
   { key: "orderQty", label: "Order Qty", kind: "qty", section: "PO / LOI" },
   { key: "orderValue", label: "Order Value (₹, excl. GST)", short: "Value (₹)", kind: "money", section: "PO / LOI" },
   { key: "indentNo", label: "Indent No.", short: "No.", kind: "text", max: 100, section: "Site indent" },
@@ -240,5 +242,5 @@ export function validateItemInput(input: any): ProcItemInput {
 export const emptyItem = (): ProcItemInput => ({
   sNo: null, service: "FPS", documentNo: "", description: "", installationPriority: null, priority: null, boqQty: "", unit: "", tenderMakes: "", finalMake: "", vendor: "",
   leadTimeDays: null, rfqDate: null, rfqStatus: null, rfqTargetDate: null, quotesReceived: null, comparisonDate: null, comparisonStatus: null, comparisonTargetDate: null, poTargetDate: null, orderType: null, poNo: "",
-  poDate: null, orderQty: null, orderValue: null, indentNo: "", indentDate: null, indentQty: null, mfgClearanceDate: null, remarks: "", lots: [],
+  poDate: null, poReplyDate: null, orderQty: null, orderValue: null, indentNo: "", indentDate: null, indentQty: null, mfgClearanceDate: null, remarks: "", lots: [],
 });

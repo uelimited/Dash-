@@ -158,7 +158,10 @@ export function shivamTracker(workspace: Workspace, kind: unknown, projectId: st
     const procurementStatuses = kind === 'tds' ? Object.fromEntries(records.filter(row => inRegister(row, 'procurement')).map(row => [
       documentNo(row).trim().toLowerCase(), row.stage && !['Not started','Not Started','Not recorded'].includes(row.stage) ? row.stage : 'Pending',
     ])) : undefined;
-    return { response: { project: summary, projects: [summary], items, tds, procurementMakes, procurementStatuses } };
+    const procurementReplyDates = kind === 'tds' ? Object.fromEntries(records.filter(row => inRegister(row, 'procurement')).map(row => [
+      documentNo(row).trim().toLowerCase(), day(row.trackerProcurement?.poReplyDate),
+    ])) : undefined;
+    return { response: { project: summary, projects: [summary], items, tds, procurementMakes, procurementStatuses, procurementReplyDates } };
   }
   const confirmRow = (change: any) => {
     const index = records.findIndex(row => relevant(row) && row.id === change?.id);
