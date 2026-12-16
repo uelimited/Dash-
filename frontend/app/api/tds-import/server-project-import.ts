@@ -182,8 +182,7 @@ function previewAdditional(project:Project,header:SheetHeader,layout?:TrackerWor
   });
   for(const row of proposed.values()){
     if(conflicts.has(row.id))continue;
-    if(row.changes.length||row.addToProcurement)preview.rows.push(row);
-    else preview.unchanged++;
+    preview.rows.push(row);
   }
   return preview;
 }
@@ -246,8 +245,7 @@ function previewWms(project:Project,sheet:ExcelJS.Worksheet,layout:TrackerWorkbo
           : [];
       });
       changes.push(...workbookChanges(row,previous,rawColumns));
-      if(changes.length)preview.rows.push({line,id,name:String(values.title),isNew:!previous,changes});
-      else preview.unchanged++;
+      preview.rows.push({line,id,name:String(values.title),isNew:!previous,changes});
     }catch(error){
       if(!(error instanceof FlatValidationError))throw error;
       preview.issues.push({line,message:error.message});
@@ -314,6 +312,40 @@ export function previewProjectWorkbook(project:Project,sheets:ExcelJS.Worksheet[
   result.rows=result.rows.filter(row=>{
     if(count.get(key(row))===1)return true;
     result.issues.push({line:row.line,tracker:row.tracker,sheet:row.sheet,message:"This record also appears on another worksheet in the same tracker."});
+    return false;
+  });
+  const worksheetNames=new Map(sheets.map(sheet=>[sheet.name,sheet]));
+  const serialColumns=new Map<string,number>();
+  for(const {sheet} of result.trackers){
+    const worksheet=worksheetNames.get(sheet);
+    if(!worksheet)continue;
+    for(let line=1;line<=Math.min(16,worksheet.rowCount)&&!serialColumns.has(sheet);line++){
+      worksheet.getRow(line).eachCell((cell,index)=>{
+        if(["sno","srno","serialno","serialnumber"].includes(normalize(scalar(cell))))serialColumns.set(sheet,index);
+      });
+    }
+  }
+  const registers={tds:project.items,procurement:project.items,design:project.design,wms:project.wms??[]};
+  const existing=Object.fromEntries(Object.entries(registers).map(([kind,rows])=>[kind,new Map(rows.map(row=>[row.id,row]))]));
+  const positions=new Map<WorkbookTracker,number>();
+  result.rows=result.rows.filter(row=>{
+    const section=row.tracker!;
+    const position=(positions.get(section)??0)+1;
+    positions.set(section,position);
+    const old=existing[section].get(row.id)?.workbookCells;
+    const serialColumn=serialColumns.get(row.sheet!);
+    const sheet=worksheetNames.get(row.sheet!);
+    const serial=sheet&&serialColumn?scalar(sheet.getRow(row.line).getCell(serialColumn))??position:position;
+    for(const [key,label,after] of [
+      [`order:${section}`,"Workbook order",position],
+      [`serial:${section}`,"S. No.",serial],
+    ] as const){
+      if(old?.[key]!==after)row.changes.push({section:"workbook",key,label,before:old?.[key]==null?null:String(old[key]),after});
+    }
+    if(row.changes.length||row.addToTds||row.addToProcurement)return true;
+    result.unchanged++;
+    const tracker=result.trackers.find(item=>item.section===section&&item.sheet===row.sheet);
+    if(tracker)tracker.unchanged++;
     return false;
   });
   return {preview:result,layouts,linkProcurement:!others.some(sheet=>sheetKind(sheet.name)==="procurement")};

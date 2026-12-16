@@ -11,7 +11,7 @@ export type FlatField = {
 };
 export type FlatItem = FlatValues & { id: string; projectId: string; position: number; version: number };
 export type FlatProject = { id: string; code: string; name: string };
-export type FlatPayload = { project: FlatProject | null; items: FlatItem[]; workbook?: TrackerWorkbookData };
+export type FlatPayload = { project: FlatProject | null; items: FlatItem[]; workbook?: TrackerWorkbookData; serials?: Record<string,string|number> };
 
 export class FlatValidationError extends Error { constructor(message: string, public status = 400) { super(message); } }
 

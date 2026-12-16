@@ -378,8 +378,7 @@ export function previewTdsImport(project:Project,source:SheetRow[],layout?:Track
     const key=proposalRef(row);
     if(group.length>1||(key&&(referenceCounts.get(key)??0)>1)){
       preview.issues.push({line:row.line,message:"Multiple Excel rows refer to the same material or submittal number."});
-    }else if(row.changes.length||row.addToTds||row.addToProcurement)preview.rows.push(row);
-    else preview.unchanged++;
+    }else preview.rows.push(row);
   }
   return preview;
 }

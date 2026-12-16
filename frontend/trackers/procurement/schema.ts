@@ -69,7 +69,7 @@ export type ProcItem = {
 export type ProcProject = { id: string; code: string; name: string };
 /** TDS status / proposed makes of the TDS item with the same Document No. */
 export type TdsLink = { status: string | null; makes: string[]; priority?: string | null };
-export type ProcPayload = { project: ProcProject | null; items: ProcItem[]; tds: Record<string, TdsLink>; workbook?: TrackerWorkbookData };
+export type ProcPayload = { project: ProcProject | null; items: ProcItem[]; tds: Record<string, TdsLink>; workbook?: TrackerWorkbookData; serials?: Record<string,string|number> };
 
 export type ProcItemInput = Omit<ProcItem, "id" | "projectId" | "position" | "version" | "dashStage">;
 export type ProcFieldKey = Exclude<keyof ProcItemInput, "lots">;

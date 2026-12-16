@@ -98,7 +98,7 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
   const serviceOptions=[...new Set([...TDS_SERVICES,...items.map(item=>item.service)])];
   itemsRef.current=items;
   // S. No. is the row's place in the sheet, so it always runs 1, 2, 3 … and closes up after a delete.
-  const rows=useMemo(()=>items.map((item,i)=>({item,v:drafts[item.id]??toInput(item),n:i+1})),[items,drafts]);
+  const rows=useMemo(()=>items.map((item,i)=>({item,v:drafts[item.id]??toInput(item),n:data?.serials?.[item.id]??i+1})),[items,drafts,data?.serials]);
   const columnGroups = [
     {name:"Material",span:5},{name:"Priority",span:3},
     {name:"TDS submissions",span:4},{name:"Procurement",span:2},{name:"Remarks",span:1},

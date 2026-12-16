@@ -151,7 +151,14 @@ export function shivamTracker(workspace: Workspace, kind: unknown, projectId: st
   const view = (row: Row) => valuesFor(project, row, records.indexOf(row), kind);
   const summary = { id: project.id, code: project.code, name: project.name };
   if (method === 'GET') {
-    const items = records.filter(relevant).map(view);
+    const section = kind === 'drawing' ? 'design' : kind;
+    const orderKey = `order:${section}`;
+    const serialKey = `serial:${section}`;
+    const ordered = records.filter(relevant).sort((a,b)=>
+      (a.workbookCells?.[orderKey] ?? Number.MAX_SAFE_INTEGER) - (b.workbookCells?.[orderKey] ?? Number.MAX_SAFE_INTEGER));
+    const items = ordered.map(view);
+    const serials = Object.fromEntries(ordered.flatMap(row=>
+      row.workbookCells?.[serialKey] == null ? [] : [[row.id,row.workbookCells[serialKey]]]));
     const tds = kind === 'procurement' ? Object.fromEntries(records.filter(row => inRegister(row, 'tds')).map((row, i) => {
       const entry = asTds(project, row, i);
       return [entry.documentNo, { status: latestStatus(entry), makes: entry.proposedMakes, priority: entry.priority }];
@@ -168,7 +175,7 @@ export function shivamTracker(workspace: Workspace, kind: unknown, projectId: st
       columns: layout.columns,
       cells: Object.fromEntries(records.filter(relevant).flatMap(row=>row.workbookCells ? [[row.id,row.workbookCells]] : [])),
     } : undefined;
-    return { response: { project: summary, projects: [summary], items, tds, procurementMakes, procurementStatuses, procurementReplyDates, workbook } };
+    return { response: { project: summary, projects: [summary], items, tds, procurementMakes, procurementStatuses, procurementReplyDates, workbook, serials } };
   }
   const confirmRow = (change: any) => {
     const index = records.findIndex(row => relevant(row) && row.id === change?.id);

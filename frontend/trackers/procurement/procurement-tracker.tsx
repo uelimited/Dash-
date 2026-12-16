@@ -63,7 +63,7 @@ const noFilters:Filters={search:"",service:"",stage:"",fix:"",poLate:false,deliv
 type PopKind=ProcFieldKey|"lots"|"finalMake";
 type Pop={kind:PopKind;itemId:string;anchor:DOMRect};
 type Mutate=(change:(v:ProcItemInput)=>ProcItemInput)=>void;
-type Row={item:ProcItem;v:ProcItemInput;n:number};
+type Row={item:ProcItem;v:ProcItemInput;n:string|number};
 
 const setLot=(v:ProcItemInput,n:number,patch:Partial<ProcLot>):ProcItemInput=>({...v,lots:v.lots.map(l=>l.lot===n?{...l,...patch}:l)});
 const addLot=(v:ProcItemInput):ProcItemInput=>{const next=Math.max(0,...v.lots.map(l=>l.lot))+1;return next>MAX_LOTS?v:{...v,lots:[...v.lots,newLot(next)]};};
@@ -142,7 +142,7 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
   itemsRef.current=items;
   const tds=data?.tds??{};
   // S. No. is the row's place in the sheet, so it always runs 1, 2, 3 … and closes up after a delete.
-  const rows=useMemo<Row[]>(()=>items.map((item,i)=>({item,v:drafts[item.id]??toInput(item),n:i+1})),[items,drafts]);
+  const rows=useMemo<Row[]>(()=>items.map((item,i)=>({item,v:drafts[item.id]??toInput(item),n:data?.serials?.[item.id]??i+1})),[items,drafts,data?.serials]);
   const asOf=today();
   const counts=useMemo(()=>countItems(rows.map(r=>r.v),asOf),[rows,asOf]);
   const matches=(v:ProcItemInput)=>{

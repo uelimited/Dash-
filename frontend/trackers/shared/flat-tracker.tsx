@@ -41,7 +41,7 @@ export type FlatConfig={
 type Pop={key:string;itemId:string;anchor:DOMRect};
 const ALL_DONE="__done";
 const plural=(label:string)=>{const w=label.toLowerCase();return w.endsWith("y")?w.slice(0,-1)+"ies":w.endsWith("s")?w:w+"s";};
-type Row={item:FlatItem;v:FlatValues;n:number};
+type Row={item:FlatItem;v:FlatValues;n:string|number};
 const toInput=(fields:FlatField[],i:FlatItem):FlatValues=>Object.fromEntries(fields.map(f=>[f.key,i[f.key]]));
 
 export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig;projectId:string;onBack?:()=>void}){
@@ -114,12 +114,12 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
   // S. No. is the row's place in the sheet, so it always runs 1, 2, 3 … with no gaps after a delete.
   const rows=useMemo<Row[]>(()=>{
     const ordered=items.map(item=>({item,v:drafts[item.id]??toInput(fields,item)}));
-    if(config.groupByService){
+    if(config.groupByService&&!Object.keys(data?.serials??{}).length){
       const service=config.lead.service;
       ordered.sort((a,b)=>String(a.v[service]??"").localeCompare(String(b.v[service]??"")));
     }
-    return ordered.map((row,index)=>({...row,n:index+1}));
-  },[items,drafts,fields,config.groupByService,config.lead.service]);
+    return ordered.map((row,index)=>({...row,n:data?.serials?.[row.item.id]??index+1}));
+  },[items,drafts,fields,config.groupByService,config.lead.service,data?.serials]);
   const statList=config.stats.filter((s):s is Exclude<FlatStat,"gap">=>s!=="gap");
   const activeStat=statList.find(s=>s.label===stat);
   const matches=(v:FlatValues)=>{
