@@ -14,10 +14,15 @@ const importColumns=[
   {key:"qty",label:"Quantity",kind:"number"},
   {key:"unit",label:"Unit",kind:undefined},
   {key:"trackerTenderMakes",label:"Tender Makes",kind:undefined},
+  {key:"trackerPriority",label:"Priority",kind:undefined},
+  {key:"trackerLeadTimeDays",label:"Lead Time (Days)",kind:"number"},
+  {key:"trackerInstallationPriority",label:"Installation Priority",kind:undefined},
   ...TRACKER_COLUMNS.tds.filter(column=>importKeys.has(column.key)),
 ];
 const normalize=(value:unknown)=>String(value??"").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu,"");
 const headerAliases:Record<string,string[]>={
+  trackerLeadTimeDays:["Total Lead Time (Days)","Lead Time Days","Lead Time"],
+  trackerInstallationPriority:["Instulation Priority","Install Priority"],
   id:["Material ID"], name:["Material","Material name","Package","Description","Item description","Material description","Item","Item name","Material / equipment","TDS description"],
   trade:["Service","Discipline"], tdsNo:["TDS No","TDS Number","Document No","Document Number","Submittal number"],
   tds:["Status","Latest status","TDS status"], workflow:["Review ID","Workflow number"], tdsNotes:["Remarks","TDS remarks"],
@@ -255,6 +260,12 @@ export {normalize,scalar,normalizedDate,procurementValues,statusAliases};
 export function previewTdsImport(project:Project,source:SheetRow[],layout?:TrackerWorkbookLayout,linkProcurement=true):TdsPreview{
   const preview:TdsPreview={rows:[],issues:[],unchanged:0};
   const items=new Map(project.items.map(row=>[row.id,row]));
+  const unique=new Map<string,SheetRow>();
+  for(const row of source){
+    const key=JSON.stringify([row.id,row.fields,row.cells,row.procurement,row.errors]);
+    if(!unique.has(key))unique.set(key,row);
+  }
+  source=[...unique.values()];
   const occurrences=new Map<string,number>();
   for(const row of source)if(row.id)occurrences.set(row.id,(occurrences.get(row.id)??0)+1);
   const same=(left:unknown,right:unknown)=>normalize(left)===normalize(right);
@@ -318,14 +329,16 @@ export function previewTdsImport(project:Project,source:SheetRow[],layout?:Track
     for(const [key,after] of Object.entries(values)){
       if(existing&&String(existing[key]??"").trim()===after)continue;
       if(existing&&key==="name"&&same(existing.name,after))continue;
+      if(existing&&key==="unit"&&String(existing.unit??"").trim().toLowerCase()===after.toLowerCase())continue;
       const label=importColumns.find(column=>column.key===key)!.label;
 
       if(key==="tdsNo"&&references.has(refKey(rowTrade!,after))&&(!existing||!same(existing.tdsNo,after))){
         issue("Submittal number is already in use for this trade.");continue;
       }
-      const value=key==="qty"?Number(after.replace(/,/g,"")):after;
+      const value=key==="qty"||key==="trackerLeadTimeDays"?Number(after.replace(/,/g,"")):key==="trackerPriority"?after.toUpperCase():after;
       // Keep nonnumeric quantities in the original workbook columns.
-      if(key==="qty"&&(!Number.isFinite(value)||Number(value)<0))continue;
+      if((key==="qty"||key==="trackerLeadTimeDays")&&(!Number.isFinite(value)||Number(value)<0))continue;
+      if(key==="trackerPriority"&&!["A","B","C"].includes(String(value)))continue;
       changes.push({key,label,before:existing?.[key]==null?null:String(existing[key]),after:value,manual:!!existing?.manualFields?.[key]});
     }
     for(const [key,after] of Object.entries(cells)){

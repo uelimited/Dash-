@@ -48,6 +48,7 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
   const canEdit=true;
   const {fields,api}=config;
   const fieldOf=useCallback((key:string)=>fields.find(f=>f.key===key)!,[fields]);
+  const [showWorkbook,setShowWorkbook]=useState(false);
   const [data,setData]=useState<FlatPayload|null>(null);
   const [error,setError]=useState("");
   const [search,setSearch]=useState("");
@@ -216,7 +217,9 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
       {body}{f.kind==="select"?<ChevronDown size={13} className="tdt-cell-hint"/>:<Pencil size={12} className="tdt-cell-hint"/>}</button></td>;
   }
 
+  const workbookColumns=showWorkbook?data?.workbook?.columns??[]:[];
   const groups=config.columns.reduce<{name:string;span:number}[]>((acc,c)=>{const last=acc.at(-1);if(last?.name===c.group)last.span++;else acc.push({name:c.group,span:1});return acc;},[]);
+  if(workbookColumns.length)groups.push({name:"Workbook",span:workbookColumns.length});
   const leadField=(key:string)=>fieldOf(key);
 
   return <MoreContext.Provider value={showMore}><div className="tdt-page">
@@ -245,6 +248,8 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
       <section className={`surface complete-tracker tdt-register${fullScreen.full?" tdt-full":""}`}>
         <SheetHeading title={`All ${config.noun}s`} rowLabel={`${config.noun}s`} shown={shown.length} total={items.length}
           filtered={filtered} search={search} onSearch={setSearch} placeholder={config.searchHint} actions={actions}/>
+        {!!data.workbook?.columns.length&&<button className="btn" type="button" aria-pressed={showWorkbook}
+          onClick={()=>setShowWorkbook(value=>!value)}>{showWorkbook?"Hide workbook columns":"Show workbook columns"}</button>}
         <SheetColumnLinks groups={groups} onJump={jumpTo}/>
         <div className="tdt-sheet-wrap" ref={sheet}>
           <table className="tdt-sheet prt-sheet">
@@ -256,6 +261,7 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
               <tr className="prt-cols">
                 <th className="tdt-c-sno tdt-sticky">S. No.</th><th className="tdt-c-svc tdt-sticky">{config.lead.serviceLabel}</th><th className="tdt-c-desc tdt-sticky">{config.lead.titleLabel}</th>
                 {config.columns.map(c=><th key={`${c.group}-${c.label}`} className={c.cls}>{c.label}</th>)}
+              {workbookColumns.map(column=><th key={column.key} title={column.group}>{column.label}</th>)}
               </tr>
             </thead>
             <tbody>
@@ -268,6 +274,7 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
                   <td className="tdt-c-svc tdt-sticky"><span className="tdt-svc">{String(r.v[svc.key]??"")}</span></td>
                   <td className="tdt-c-desc tdt-sticky"><Clamp title={config.docOf(r.v)} lines={2}>{String(r.v[title.key]??"")}</Clamp></td>
                   {config.columns.map(c=>cell(c,r))}
+                  {workbookColumns.map(column=><td key={column.key}>{data.workbook?.cells[r.item.id]?.[column.key]??"—"}</td>)}
                 </tr>;
               })}
             </tbody>

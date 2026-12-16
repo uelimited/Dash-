@@ -55,6 +55,7 @@ const addRevision=(v:TdsItemInput):TdsItemInput=>{const next=Math.max(-1,...v.re
 export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:string;onBack?:()=>void;overviewScope?:ReturnType<typeof overviewTrackerScope>}){
   const canEdit=true;
   const [data,setData]=useState<TdsPayload|null>(null);
+  const [showWorkbook,setShowWorkbook]=useState(false);
   const [error,setError]=useState("");
   const [filters,setFilters]=useState<Filters>(()=>overviewScope ? noFilters : filtersFromLink());
   const [overviewFilterCleared,setOverviewFilterCleared]=useState(false);
@@ -99,9 +100,11 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
   itemsRef.current=items;
   // S. No. is the row's place in the sheet, so it always runs 1, 2, 3 … and closes up after a delete.
   const rows=useMemo(()=>items.map((item,i)=>({item,v:drafts[item.id]??toInput(item),n:i+1})),[items,drafts]);
+  const workbookColumns=showWorkbook?data?.workbook?.columns??[]:[];
   const columnGroups = [
     {name:"Material",span:5},{name:"Priority",span:3},
     {name:"TDS submissions",span:4},{name:"Procurement",span:2},{name:"Remarks",span:1},
+    ...(workbookColumns.length?[{name:"Workbook",span:workbookColumns.length}]:[]),
   ];
   const asOf=today();
   const isOverdue=(v:TdsItemInput)=>{const r=latestRevision(v);return !!r?.targetDate&&r.targetDate<asOf&&!r.submissionDate&&!r.status;};
@@ -218,6 +221,8 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
         <SheetHeading title="All submittals" rowLabel="submittals" shown={shown.length} total={items.length}
           filtered={filtered} search={filters.search} onSearch={search=>setFilters(f=>({...f,search}))}
           placeholder="Search documents, makes or comments" actions={actions}/>
+        {!!data.workbook?.columns.length&&<button className="btn" type="button" aria-pressed={showWorkbook}
+          onClick={()=>setShowWorkbook(value=>!value)}>{showWorkbook?"Hide workbook columns":"Show workbook columns"}</button>}
         <SheetColumnLinks groups={columnGroups} onJump={name=>scrollToSheetGroup(sheet.current,name)}/>
         <div className="tdt-sheet-wrap" ref={sheet}>
           <table className="tdt-sheet prt-sheet">
@@ -233,6 +238,7 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
               <th>Installation Priority</th><th>Priority</th><th>Lead Time (Days)</th><th className="tdt-c-status">Latest Status</th><th className="tdt-c-dates">Latest Submission Date</th>
               <th className="tdt-c-dates">Reply Date</th><th className="tdt-c-comment">Comment</th>
              <th>PO Status</th><th className="tdt-c-dates">PO Reply Date</th><th className="tdt-c-comment">Remarks</th>
+              {workbookColumns.map(column=><th key={column.key} title={column.group}>{column.label}</th>)}
             </tr></thead>
             <tbody>
               {shown.map(({item,v,n})=>{
@@ -276,6 +282,7 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
                       <Clamp title="Remarks" lines={2}>{v.remarks?<span className="tdt-pre">{v.remarks}</span>:<span className="tdt-zero">—</span>}</Clamp>
                       {canEdit&&<button className="tdt-cellicon" {...trigger("remarks",item,`Edit remarks for ${v.documentNo}`)}><Pencil size={13}/></button>}
                     </div></td>
+                  {workbookColumns.map(column=><td key={column.key}>{data.workbook?.cells[item.id]?.[column.key]??"—"}</td>)}
                 </tr>;
               })}
             </tbody>

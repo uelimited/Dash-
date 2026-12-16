@@ -48,7 +48,8 @@ function asTds(project: Project, row: Row, position: number): TdsItem {
   return identity(project, row, position, {
     ...emptyTds(), ...extra, service: extra.service ?? serviceForTrade(row.trade) ?? row.trade ?? 'FPS', documentNo: documentNo(row),
     description: row.name, quantity: row.qty == null ? extra.quantity ?? '' : String(row.qty),
-    unit: row.unit || '', finalMake: row.make || '', tenderMakes: extra.tenderMakes ?? row.trackerTenderMakes ?? '', priority: row.trackerPriority ?? extra.priority ?? null,
+    unit: row.unit || '', finalMake: row.make || '', tenderMakes: row.trackerTenderMakes ?? extra.tenderMakes ?? '', priority: row.trackerPriority ?? extra.priority ?? null,
+    installationPriority: row.trackerInstallationPriority ?? extra.installationPriority ?? null,
     leadTimeDays: row.trackerLeadTimeDays ?? extra.leadTimeDays ?? null, remarks: row.tdsNotes ?? extra.remarks ?? '', revisions,
   }) as TdsItem;
 }
@@ -61,7 +62,8 @@ function asProcurement(project: Project, row: Row, position: number): ProcItem {
   return identity(project, row, position, {
     ...emptyProcurement(), ...extra, service: extra.service ?? serviceForTrade(row.trade) ?? row.trade ?? 'FPS', documentNo: documentNo(row),
     description: row.name, boqQty: row.qty == null ? extra.boqQty ?? '' : String(row.qty), unit: row.unit || '',
-    vendor: row.vendor || '', finalMake: row.make || '', tenderMakes: extra.tenderMakes ?? row.trackerTenderMakes ?? '',
+    vendor: row.vendor || '', finalMake: row.make || '', tenderMakes: row.trackerTenderMakes ?? extra.tenderMakes ?? '',
+    installationPriority: row.trackerInstallationPriority ?? extra.installationPriority ?? null,
     priority: row.trackerPriority ?? extra.priority ?? null, leadTimeDays: row.trackerLeadTimeDays ?? extra.leadTimeDays ?? null,
     rfqStatus: extra.rfqStatus ?? (['RFQ sent', 'In negotiation', 'Make final', 'LOI sent', 'PO sent', 'Delivered'].includes(row.stage) ? 'Done' : null),
     rfqTargetDate: day(row.rfqTarget), poTargetDate: day(row.poTarget), poDate: day(row.orderDate),
@@ -75,7 +77,7 @@ function valuesFor(project: Project, row: Row, position: number, kind: Kind) {
   if (kind === 'tds') return asTds(project, row, position);
   if (kind === 'procurement') return asProcurement(project, row, position);
   if (kind === 'wms') {
-    const { id: _id, ...values } = row;
+    const { id: _id, workbookCells: _cells, changeHistory: _history, ...values } = row;
     return identity(project, row, position, { ...emptyWms(), ...values }) as Record<string, unknown> & { id: string; version: number };
   }
   const extra = row.trackerDrawing ?? {};
@@ -114,7 +116,7 @@ function applyValues(project: Project, row: Row, kind: Kind, raw: unknown) {
   const material = {
     ...row, name: input.description, trade: tradeFor(input.service), unit: input.unit, qty: number(quantity),
     trackerDocumentNo: input.documentNo, tdsNo: input.documentNo, trackerTenderMakes: input.tenderMakes,
-    trackerPriority: input.priority, trackerLeadTimeDays: input.leadTimeDays,
+    trackerPriority: input.priority, trackerLeadTimeDays: input.leadTimeDays, trackerInstallationPriority: input.installationPriority,
     ...(input.installationPriority ? { group: input.installationPriority.replace(/ Fix$/, ' fix') } : {}),
   };
   if ('revisions' in input) {
@@ -161,7 +163,12 @@ export function shivamTracker(workspace: Workspace, kind: unknown, projectId: st
     const procurementReplyDates = kind === 'tds' ? Object.fromEntries(records.filter(row => inRegister(row, 'procurement')).map(row => [
       documentNo(row).trim().toLowerCase(), day(row.trackerProcurement?.poReplyDate),
     ])) : undefined;
-    return { response: { project: summary, projects: [summary], items, tds, procurementMakes, procurementStatuses, procurementReplyDates } };
+    const layout = {tds:project.trackerWorkbook,procurement:project.procurementWorkbook,drawing:project.drawingWorkbook,wms:project.wmsWorkbook}[kind];
+    const workbook = layout ? {
+      columns: layout.columns,
+      cells: Object.fromEntries(records.filter(relevant).flatMap(row=>row.workbookCells ? [[row.id,row.workbookCells]] : [])),
+    } : undefined;
+    return { response: { project: summary, projects: [summary], items, tds, procurementMakes, procurementStatuses, procurementReplyDates, workbook } };
   }
   const confirmRow = (change: any) => {
     const index = records.findIndex(row => relevant(row) && row.id === change?.id);

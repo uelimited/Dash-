@@ -57,6 +57,7 @@ export type TdsPayload = {
   procurementMakes?: Record<string, string>;
   procurementStatuses?: Record<string, string>;
   procurementReplyDates?: Record<string, string | null>;
+  workbook?: { columns: {key:string;label:string;group:string}[]; cells: Record<string,Record<string,string|number>> };
 };
 
 // Editable item fields (everything except id/project/position/version).

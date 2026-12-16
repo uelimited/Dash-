@@ -13,7 +13,7 @@ const common={
   trade:["Discipline","Descipline","Service"], name:["Description","Title"], id:["Record ID"],
 };
 const aliases:Record<Section,Record<string,string[]>>={
-  procurement:{...common,id:["Material ID"],name:["Material","Material name","Material description","Package","Material / package","Item","Description"],tdsNo:["TDS Number","TDS No.","Submittal no.","Submittal number","Document No."],trackerTenderMakes:["Tender Makes"],release:["PO status","PO / LOI release","PO issued"],stage:["Stage","Procurement status","Current Stage"],po:["PO no.","PO number","Purchase order no."],loi:["LOI no.","LOI number"],orderDate:["PO placed date","PO date","PO release date","PO / LOI Date"],vendor:["Vendor name","Supplier","Supplier name"],make:["Approved make","Final make"],qty:["BOQ qty","MTO qty","Quantity","Required qty."],unit:["Units","UOM"],delivered:["Received qty","Delivered qty.","Received qty till date"],group:["Category","Fix stage"],delivery:["End date","Delivery date","Expected delivery date"],procurementNotes:["Remarks","Notes"],budget:["Budget"],quote:["Latest quote"],commitment:["Order value","PO value"]},
+  procurement:{...common,id:["Material ID"],name:["Material","Material name","Material description","Package","Material / package","Item","Description"],tdsNo:["TDS Number","TDS No.","Submittal no.","Submittal number","Document No."],trackerTenderMakes:["Tender Makes"],trackerPriority:["Priority"],trackerInstallationPriority:["Installation Priority","Instulation Priority"],trackerLeadTimeDays:["Lead Time (Days)","Total Lead Time (Days)","Lead Time"],release:["PO status","PO / LOI release","PO issued"],stage:["Stage","Procurement status","Current Stage"],po:["PO no.","PO number","Purchase order no."],loi:["LOI no.","LOI number"],orderDate:["PO placed date","PO date","PO release date","PO / LOI Date"],vendor:["Vendor name","Supplier","Supplier name"],make:["Approved make","Final make"],qty:["BOQ qty","MTO qty","Quantity","Required qty."],unit:["Units","UOM"],delivered:["Received qty","Delivered qty.","Received qty till date"],group:["Category","Fix stage"],delivery:["End date","Delivery date","Expected delivery date"],procurementNotes:["Remarks","Notes"],budget:["Budget"],quote:["Latest quote"],commitment:["Order value","PO value"]},
   design:{...common,id:["Design ID","Drawing ID"],name:["Drawing title","Drawing name","Drawing description","Document title","Model title","Drawing / model title","Description","Title"],drawingNo:["Drawing no.","Dwg. no.","Drawing number","Document number","Document no.","Drawing / document number","Our Drawing No.","Ref. Drawing No."],revision:["Rev","Revision no.","Latest Rev"],submitted:["Actual submission date","Submission date"],due:["Planned submission date","Target submission date","Due date"],status:["Latest status","Approval status","Drawing status"],kind:["Type","Drawing type"],notes:["Remark","Comments"],clashes:["Clashes"]},
 };
 function sheetKind(name:string):Section|undefined{
@@ -24,7 +24,16 @@ function sheetKind(name:string):Section|undefined{
 }
 function headersFor(sheet:ExcelJS.Worksheet,section:Section,project:Project):SheetHeader|undefined{
   const definitions=new Map(fields(section,project).map(field=>[field.key,field]));
-  if(section==="procurement")definitions.set("trackerTenderMakes",{key:"trackerTenderMakes",label:"Tender Makes"});
+  if(section==="procurement"){
+    for(const [key,label,type] of [
+      ["trackerTenderMakes","Tender Makes","text"],
+      ["trackerPriority","Priority","select"],
+      ["trackerInstallationPriority","Installation Priority","text"],
+      ["trackerLeadTimeDays","Lead Time (Days)","number"],
+    ]){
+      definitions.set(key,{key,label,type,...(key==="trackerPriority"?{options:["A","B","C"]}:{})});
+    }
+  }
   const lookup=new Map(Object.entries(aliases[section]).flatMap(([key,labels])=>labels.map(label=>[normalize(label),key] as const)));
   for(const field of definitions.values())lookup.set(normalize(field.label),field.key);
   let best:SheetHeader|undefined;
@@ -42,13 +51,7 @@ function headersFor(sheet:ExcelJS.Worksheet,section:Section,project:Project):She
   return best;
 }
 
-function previewAdditional(project:Project,header:SheetHeader,layout?:TrackerWorkbookLayout):TdsPreview{
-  const {sheet,section,line:heading,columns,definitions}=header;
-  const preview:TdsPreview={rows:[],issues:[],unchanged:0};
-  const records=section==="design"?project.design:project.items;
-  const reference=section==="design"?"drawingNo":"tdsNo";
-  const proposed=new Map<string,ImportRow>();
-  const conflicts=new Set<string>();
+function readWorkbookColumns(sheet:ExcelJS.Worksheet,heading:number,section:WorkbookTracker,layout:TrackerWorkbookLayout,columns:Map<string,number>,definitions:Map<string,Field>){
   const rawColumns:{index:number;key:string;label:string}[]=[];
   if(layout){
     const occurrences=new Map<string,number>();
@@ -61,12 +64,31 @@ function previewAdditional(project:Project,header:SheetHeader,layout?:TrackerWor
       const stem=createHash("sha256").update(JSON.stringify([group,label])).digest("hex").slice(0,16);
       const occurrence=(occurrences.get(stem)??0)+1;
       occurrences.set(stem,occurrence);
-      const key="xlsx:procurement:"+stem+":"+occurrence;
+      const key="xlsx:"+section+":"+stem+":"+occurrence;
       const field=[...columns].find(([field,column])=>column===index&&definitions.has(field))?.[0];
-      layout.columns.push({key,label,group,procurement:true,...(field?{field}:{})});
+      layout.columns.push({key,label,group,procurement:section==="procurement",...(field?{field}:{})});
       rawColumns.push({index,key,label});
     });
   }
+  return rawColumns;
+}
+
+function workbookChanges(row:ExcelJS.Row,existing:Row|undefined,columns:ReturnType<typeof readWorkbookColumns>):FieldChange[]{
+  return columns.flatMap(column=>{
+    const after=scalar(row.getCell(column.index));
+    const before=existing?.workbookCells?.[column.key];
+    return after!==undefined&&after!==before?[{section:"workbook",key:column.key,label:column.label,before:before==null?null:String(before),after}]:[];
+  });
+}
+
+function previewAdditional(project:Project,header:SheetHeader,layout?:TrackerWorkbookLayout):TdsPreview{
+  const {sheet,section,line:heading,columns,definitions}=header;
+  const preview:TdsPreview={rows:[],issues:[],unchanged:0};
+  const records=section==="design"?project.design:project.items;
+  const reference=section==="design"?"drawingNo":"tdsNo";
+  const proposed=new Map<string,ImportRow>();
+  const conflicts=new Set<string>();
+  const rawColumns=layout?readWorkbookColumns(sheet,heading,section,layout,columns,definitions):[];
   const same=(a:unknown,b:unknown)=>normalize(a)===normalize(b);
   sheet.eachRow((row,line)=>{
     if(line<=heading)return;
@@ -143,15 +165,11 @@ function previewAdditional(project:Project,header:SheetHeader,layout?:TrackerWor
         values.status??="Not started"; values.kind??="Shop drawing";
       }else values.stage??="Not started";
     }else if(name&&!same(name,existing.name))values.name=name;
-    const changes:FieldChange[]=Object.entries(values).filter(([field,value])=>existing?.[field]!==value).map(([field,after])=>({
+    const changes:FieldChange[]=Object.entries(values).filter(([field,value])=>field==="unit"?String(existing?.unit??"").trim().toLowerCase()!==String(value).trim().toLowerCase():existing?.[field]!==value).map(([field,after])=>({
       key:field,label:definitions.get(field)?.label??field,before:existing?.[field]==null?null:String(existing[field]),after,manual:!!existing?.manualFields?.[field],
       ...(section==="procurement"?{section:"procurement" as const}:{}),
     }));
-    for(const column of rawColumns){
-      const after=scalar(row.getCell(column.index));
-      const before=existing?.workbookCells?.[column.key];
-      if(after!==undefined&&after!==before)changes.push({section:"workbook",key:column.key,label:column.label,before:before==null?null:String(before),after});
-    }
+    changes.push(...workbookChanges(row,existing,rawColumns));
     const addToProcurement=section==="procurement"&&!!existing&&!inRegister(existing,"procurement");
     const proposal:ImportRow={line,id:key,name:existing?.name??name,isNew:!existing,addToProcurement,changes};
     const earlier=proposed.get(key);
@@ -170,7 +188,7 @@ function previewAdditional(project:Project,header:SheetHeader,layout?:TrackerWor
   return preview;
 }
 
-function previewWms(project:Project,sheet:ExcelJS.Worksheet):TdsPreview{
+function previewWms(project:Project,sheet:ExcelJS.Worksheet,layout:TrackerWorkbookLayout):TdsPreview{
   const preview:TdsPreview={rows:[],issues:[],unchanged:0};
   const aliases=new Map(WMS_FIELDS.map(field=>[normalize(field.label),field.key]));
   aliases.set("service","discipline");
@@ -193,6 +211,7 @@ function previewWms(project:Project,sheet:ExcelJS.Worksheet):TdsPreview{
     preview.issues.push({line:0,message:"Could not read WMS headings. Include Discipline, Document No. and Method Statement Title."});
     return preview;
   }
+  const rawColumns=readWorkbookColumns(sheet,heading,"wms",layout,columns,new Map());
   const existing=new Map((project.wms??[]).map(row=>[String(row.documentNo??"").trim().toLowerCase(),row]));
   sheet.eachRow((row,line)=>{
     if(line<=heading)return;
@@ -226,6 +245,7 @@ function previewWms(project:Project,sheet:ExcelJS.Worksheet):TdsPreview{
           ? [{key:field.key,label:field.label,before:before==null?null:String(before),after}]
           : [];
       });
+      changes.push(...workbookChanges(row,previous,rawColumns));
       if(changes.length)preview.rows.push({line,id,name:String(values.title),isNew:!previous,changes});
       else preview.unchanged++;
     }catch(error){
@@ -243,7 +263,7 @@ export async function readProjectWorkbook(bytes:Buffer){
 
 export function previewProjectWorkbook(project:Project,sheets:ExcelJS.Worksheet[]){
   const result:TdsPreview&{trackers:NonNullable<TdsPreview["trackers"]>}={rows:[],issues:[],unchanged:0,trackers:[]};
-  const layouts={tds:undefined as TrackerWorkbookLayout|undefined,procurement:new Map<string,TrackerWorkbookLayout>()};
+  const layouts={tds:undefined as TrackerWorkbookLayout|undefined,procurement:new Map<string,TrackerWorkbookLayout>(),design:new Map<string,TrackerWorkbookLayout>(),wms:new Map<string,TrackerWorkbookLayout>()};
   function include(section:WorkbookTracker,sheet:string,preview:TdsPreview){
     result.trackers.push({section,sheet,unchanged:preview.unchanged});
     result.rows.push(...preview.rows.map(row=>({...row,tracker:section,sheet})));
@@ -271,13 +291,23 @@ export function previewProjectWorkbook(project:Project,sheets:ExcelJS.Worksheet[
       include(section,sheet.name,{rows:[],unchanged:0,issues:[{line:0,message:"Could not read this tracker. Check the headings and use at most 100 columns."}]});
       continue;
     }
-    const layout=section==="procurement"?{materialLabel:header.columns.has("name")?String(scalar(sheet.getRow(header.line).getCell(header.columns.get("name")!))??"Material / package"):"Material / package",columns:[]}:undefined;
+    const layout:TrackerWorkbookLayout={materialLabel:header.columns.has("name")?String(scalar(sheet.getRow(header.line).getCell(header.columns.get("name")!))??"Description"):"Description",columns:[]};
     include(section,sheet.name,previewAdditional(project,header,layout));
-    if(layout?.columns.length)layouts.procurement.set(sheet.name,layout);
+    if(layout.columns.length)layouts[section].set(sheet.name,layout);
   }
-  for(const sheet of wmsSheets)include("wms",sheet.name,previewWms(project,sheet));
+  for(const sheet of wmsSheets){
+    const layout:TrackerWorkbookLayout={materialLabel:"Method Statement Title",columns:[]};
+    include("wms",sheet.name,previewWms(project,sheet,layout));
+    if(layout.columns.length)layouts.wms.set(sheet.name,layout);
+  }
   if(!result.trackers.length)throw new RowEditError("No TDS, WMS, Procurement or Drawing sheets found.");
   if(result.rows.length>3000)throw new RowEditError("Use a workbook with at most 3,000 proposed rows.");
+  const identical=new Set<string>();
+  result.rows=result.rows.filter(row=>{
+    const signature=JSON.stringify([row.tracker,row.sheet,row.id,row.changes]);
+    if(identical.has(signature))return false;
+    identical.add(signature);return true;
+  });
   const count=new Map<string,number>();
   const key=(row:ImportRow)=>row.tracker+":"+row.id;
   for(const row of result.rows)count.set(key(row),(count.get(key(row))??0)+1);

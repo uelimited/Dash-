@@ -1,3 +1,4 @@
+import type {TrackerWorkbookData} from "@/lib/project";
 // Shared pieces for "flat" trackers (Drawing, WMS …): one row per item, every value in its own column.
 // Used by the frontend sheet and by backend/trackers/flat-repository.ts (validation + DB mapping).
 
@@ -10,7 +11,7 @@ export type FlatField = {
 };
 export type FlatItem = FlatValues & { id: string; projectId: string; position: number; version: number };
 export type FlatProject = { id: string; code: string; name: string };
-export type FlatPayload = { project: FlatProject | null; items: FlatItem[] };
+export type FlatPayload = { project: FlatProject | null; items: FlatItem[]; workbook?: TrackerWorkbookData };
 
 export class FlatValidationError extends Error { constructor(message: string, public status = 400) { super(message); } }
 

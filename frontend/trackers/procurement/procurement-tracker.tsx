@@ -72,6 +72,7 @@ const removeLastLot=(v:ProcItemInput):ProcItemInput=>({...v,lots:v.lots.slice(0,
 /** Procurement & Delivery tracker for one dashboard project (Trackers → Procurement). */
 export default function ProcurementTracker({projectId,onBack,overviewScope}:{projectId:string;onBack?:()=>void;overviewScope?:ReturnType<typeof overviewTrackerScope>}){
   const canEdit=true;
+  const [showWorkbook,setShowWorkbook]=useState(false);
   const [data,setData]=useState<ProcPayload|null>(null);
   const [error,setError]=useState("");
   const [filters,setFilters]=useState<Filters>(()=>overviewScope ? noFilters : filtersFromLink());
@@ -287,7 +288,9 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
     return [{group:c.group,label:FOLD_HINT[c.group],cls:"prt-c-sum",cell:(r:Row)=><td key={`sum-${c.group}`} className="prt-c-sum">
       <button className="prt-sum" onClick={()=>flip(c.group)} aria-label={`Open ${c.group} columns for ${r.v.documentNo}`}>{summaryOf(c.group,r)}</button></td>}];
   });
+  const workbookColumns=showWorkbook?data?.workbook?.columns??[]:[];
   const groups=shownColumns.reduce<{name:string;span:number}[]>((acc,c)=>{const last=acc.at(-1);if(last?.name===c.group)last.span++;else acc.push({name:c.group,span:1});return acc;},[]);
+  if(workbookColumns.length)groups.push({name:"Workbook",span:workbookColumns.length});
 
   return <MoreContext.Provider value={showMore}><div className="tdt-page">
     <SheetToolbar onBack={onBack}/>
@@ -335,6 +338,8 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
         <SheetHeading title="All items" rowLabel="items" shown={shown.length} total={items.length}
           filtered={filtered} search={filters.search} onSearch={search=>setFilters(f=>({...f,search}))}
           placeholder="Search documents, vendors, PO or delivery" actions={actions}/>
+        {!!data.workbook?.columns.length&&<button className="btn" type="button" aria-pressed={showWorkbook}
+          onClick={()=>setShowWorkbook(value=>!value)}>{showWorkbook?"Hide workbook columns":"Show workbook columns"}</button>}
         <SheetColumnLinks groups={groups} onJump={jumpTo}/>
         <div className="tdt-sheet-wrap" ref={sheet}>
           <table className="tdt-sheet prt-sheet">
@@ -347,6 +352,7 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
               <tr className="prt-cols">
                 <th className="tdt-c-sno tdt-sticky">S. No.</th><th className="tdt-c-svc tdt-sticky">Service</th><th className="tdt-c-desc tdt-sticky">Description</th>
                 {shownColumns.map(c=><th key={`${c.group}-${c.label}`} className={c.cls}>{c.cls==="prt-c-sum"?<button className="prt-sum-h" onClick={()=>flip(c.group)}>{c.label}</button>:c.label}</th>)}
+              {workbookColumns.map(column=><th key={column.key} title={column.group}>{column.label}</th>)}
               </tr>
             </thead>
             <tbody>
@@ -358,6 +364,7 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
                   <td className="tdt-c-svc tdt-sticky"><span className="tdt-svc">{r.v.service}</span></td>
                   <td className="tdt-c-desc tdt-sticky"><Clamp title={r.v.documentNo} lines={2}>{r.v.description}</Clamp></td>
                   {shownColumns.map(c=>c.cell(r))}
+                  {workbookColumns.map(column=><td key={column.key}>{data.workbook?.cells[r.item.id]?.[column.key]??"—"}</td>)}
                 </tr>;
               })}
             </tbody>

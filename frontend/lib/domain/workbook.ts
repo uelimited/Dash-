@@ -60,29 +60,35 @@ export async function prepareWorkbook(input: WorkbookRequest) {
   if(selectedWms.length){
     const rows=new Map((next.wms??[]).map(row=>[row.id,row]));
     for(const row of selectedWms){
-      rows.set(row.id,{...rows.get(row.id),id:row.id,...Object.fromEntries(row.changes.map(change=>[change.key,change.after]))});
+      rows.set(row.id,{...rows.get(row.id),id:row.id,...Object.fromEntries(row.changes.filter(change=>change.section!=="workbook").map(change=>[change.key,change.after]))});
     }
     next.wms=[...rows.values()];
     next.history=[{id:entry.id+"-wms",name:`WMS updated from ${entry.filename}`,date:entry.importedAt},...next.history].slice(0,1000);
   }
   if(layouts.tds?.columns.length&&selected.some(row=>row.tracker==="tds"))next.trackerWorkbook=layouts.tds;
-  const selectedProcurement=selected.find(row=>row.tracker==="procurement");
-  if(selectedProcurement?.sheet){
-    const layout=layouts.procurement.get(selectedProcurement.sheet);
-    if(layout?.columns.length)next.procurementWorkbook=layout;
+  for(const [section,key] of [["procurement","procurementWorkbook"],["design","drawingWorkbook"],["wms","wmsWorkbook"]] as const){
+    const sheets=new Set(selected.filter(row=>row.tracker===section).map(row=>row.sheet));
+    const incoming=[...sheets].flatMap(sheet=>sheet&&layouts[section].get(sheet)?[layouts[section].get(sheet)!]:[]);
+    if(!incoming.length)continue;
+    const columns=new Map([...next[key]?.columns??[],...incoming.flatMap(layout=>layout.columns)].map(column=>[column.key,column]));
+    next[key]={materialLabel:incoming[0].materialLabel,columns:[...columns.values()]};
   }
   const materials=new Map(next.items.map(row=>[row.id,row]));
+  const drawings=new Map(next.design.map(row=>[row.id,row]));
+  const wms=new Map((next.wms??[]).map(row=>[row.id,row]));
   const original=new Map(project.items.map(row=>[row.id,row]));
   for(const imported of selected){
-    if(imported.tracker==="design"||imported.tracker==="wms")continue;
-    const row=materials.get(imported.id)!;
-    const previous=original.get(row.id);
-    if(imported.isNew&&!row.registerSections)row.registerSections=[];
-    const sections=new Set<string>(row.registerSections??["tds","procurement"]);
-    sections.add(imported.tracker!);
-    if(imported.tracker==="tds"&&linkProcurement)sections.add("procurement");
-    if(!previous||row.registerSections)row.registerSections=[...sections];
-    if(imported.isNew&&sections.has("procurement")&&row.stage==="Not recorded")row.stage="Not started";
+    const material=imported.tracker==="tds"||imported.tracker==="procurement";
+    const row=(imported.tracker==="design"?drawings:imported.tracker==="wms"?wms:materials).get(imported.id)!;
+    if(material){
+      const previous=original.get(row.id);
+      if(imported.isNew&&!row.registerSections)row.registerSections=[];
+      const sections=new Set<string>(row.registerSections??["tds","procurement"]);
+      sections.add(imported.tracker!);
+      if(imported.tracker==="tds"&&linkProcurement)sections.add("procurement");
+      if(!previous||row.registerSections)row.registerSections=[...sections];
+      if(imported.isNew&&sections.has("procurement")&&row.stage==="Not recorded")row.stage="Not started";
+    }
     const custom=imported.changes.filter(change=>change.section==="workbook");
     if(!custom.length)continue;
     row.workbookCells={...row.workbookCells,...Object.fromEntries(custom.map(change=>[change.key,change.after]))};
