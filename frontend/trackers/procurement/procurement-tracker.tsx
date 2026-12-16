@@ -11,7 +11,7 @@ import {fixChoices} from "../tds/schema";
 import {PROC_FIELDS,PROC_SECTIONS,PROC_SERVICES,FIXES,STAGES,MAX_LOTS,MILESTONES,fieldOf,lotLabel,newLot,emptyItem,countItems,
   orderBasis,totalDelivered,balanceQty,deliveryPct,expectedDelivery,stageOf,poOverdue,lotOverdue,deliveryOverdue,
   type ProcItem,type ProcItemInput,type ProcPayload,type ProcFieldKey,type ProcLot,type Stage,type TdsLink} from "./schema";
-import {today,fmtDate,same,request,MoreContext,Clamp,Stat,Pick,Popover,Confirm,DateCellButton,Blank,ValuePopover,SheetToolbar,SheetActions,SheetHeading,SheetColumnLinks,useSheetPage,useUndo,useFullScreen,dateMax,draftStep,savedStep} from "../shared/sheet-ui";
+import {today,fmtDate,same,request,MoreContext,Clamp,Stat,Pick,Popover,Confirm,DateCellButton,Blank,ValuePopover,SheetToolbar,SheetActions,SheetHeading,SheetColumnLinks,useUndo,useFullScreen,dateMax,draftStep,savedStep} from "../shared/sheet-ui";
 import {StatusRing,ServiceBars,type ChartStatus} from "../shared/summary";
 import {colors,tdsColors} from "@/lib/chart-palette";
 import "../shared/sheet.css";
@@ -156,18 +156,26 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
   };
   const scopedRows=activeOverviewScope ? rows.filter(row=>activeOverviewScope.ids.has(row.item.id)) : rows;
   const shown=scopedRows.filter(({v})=>matches(v));
-  const sheetPage=useSheetPage(shown,JSON.stringify([filters,overviewFilterCleared]));
   const scope=shown.map(row=>row.v);
   const ringItems=rows.map(row=>row.v);
   const filtered=!!activeOverviewScope||!same(filters,noFilters);
   const toggle=<K extends keyof Filters>(key:K,value:Filters[K])=>setFilters(f=>({...f,[key]:f[key]===value?noFilters[key]:value}));
 
   function mutate(item:ProcItem):Mutate{
-    return change=>{undo.push(draftStep(setDrafts,item.id,drafts[item.id]));setDrafts(d=>{
-      const original=toInput(item),next=change(structuredClone(d[item.id]??original)),copy={...d};
-      if(same(next,original))delete copy[item.id];else copy[item.id]=next;
-      return copy;
-    });};
+    return change=>{
+      const original=toInput(item);
+      const before=drafts[item.id];
+      const previous=before??original;
+      const next=change(structuredClone(previous));
+      if(same(next,previous))return;
+      undo.push(draftStep(setDrafts,item.id,before,original,saveCtx));
+      setDrafts(current=>{
+        const updated={...current};
+        if(same(next,original))delete updated[item.id];
+        else updated[item.id]=next;
+        return updated;
+      });
+    };
   }
   function upsert(list:ProcItem[]){
     setData(d=>d&&({...d,items:list.reduce((acc,item)=>acc.some(x=>x.id===item.id)?acc.map(x=>x.id===item.id?item:x):[...acc,item],d.items)}));
@@ -183,10 +191,9 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
     setSaving(true);setError("");
     try{
       const changes=Object.entries(drafts).map(([id,item])=>({id,version:items.find(i=>i.id===id)!.version,item}));
-      const before=changes.map(c=>({id:c.id,item:toInput(items.find(i=>i.id===c.id)!)}));
       const result=await send(projectId,"PUT",{changes});
       upsert(result.items);setDrafts({});setMessage(`${result.items.length} ${result.items.length===1?"row":"rows"} saved`);
-      undo.push(savedStep(saveCtx,"last save",before));
+      undo.commit(changes.map(change=>change.id),true);
     }catch(e:any){setError(e.message);}finally{setSaving(false);}
   }
   const actions=data&&<SheetActions addLabel="Add item"
@@ -329,7 +336,6 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
           filtered={filtered} search={filters.search} onSearch={search=>setFilters(f=>({...f,search}))}
           placeholder="Search documents, vendors, PO or delivery" actions={actions}/>
         <SheetColumnLinks groups={groups} onJump={jumpTo}/>
-        {sheetPage.navigation}
         <div className="tdt-sheet-wrap" ref={sheet}>
           <table className="tdt-sheet prt-sheet">
             <thead>
@@ -344,7 +350,7 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
               </tr>
             </thead>
             <tbody>
-              {sheetPage.visible.map(r=>{
+              {shown.map(r=>{
                 const late=poOverdue(r.v,asOf)||deliveryOverdue(r.v,asOf);
                 return <tr key={r.item.id} className={`${late?"tdt-late":""}${drafts[r.item.id]?" tdt-row-dirty":""}`}>
                   <td className="tdt-c-sno tdt-sticky"><div className="tdt-sno"><span>{r.n}</span>{canEdit&&<span className="tdt-row-actions">
@@ -378,7 +384,10 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
     {editing&&data.project&&<Editor serviceOptions={serviceOptions} projectId={data.project.id} editing={editing} canEdit={canEdit} tds={tds} asOf={asOf} onClose={()=>setEditing(null)}
       onDelete={editing.item?()=>{const item=editing.item!;setEditing(null);setDeleting(item);}:undefined}
       onSaved={(item,msg)=>{
-        if(editing.item)undo.push(savedStep(saveCtx,`edit of ${item.documentNo}`,[{id:item.id,item:toInput(editing.item)}]));
+        if(editing.item){
+          undo.commit([item.id]);
+          undo.push(savedStep(saveCtx,`edit of ${item.documentNo}`,item.id,editing.input));
+        }
         upsert([item]);setDrafts(d=>{const c={...d};delete c[item.id];return c;});setEditing(null);setMessage(msg);}}/>}
   </div></MoreContext.Provider>;
 }

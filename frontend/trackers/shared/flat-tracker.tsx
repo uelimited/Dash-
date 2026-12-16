@@ -7,7 +7,7 @@ import { validateFlat } from "./flat";
 import {useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from "react";
 import {X,Trash2,Pencil,ChevronDown} from "lucide-react";
 import {type FlatField,type FlatItem,type FlatPayload,type FlatValues} from "./flat";
-import {today,fmtDate,same,request,MoreContext,Clamp,Stat,Pick,Popover,Confirm,DateCellButton,Blank,MenuPopover,ValuePopover,SheetToolbar,SheetActions,SheetHeading,SheetColumnLinks,useSheetPage,useUndo,useFullScreen,dateMax,draftStep,savedStep} from "./sheet-ui";
+import {today,fmtDate,same,request,MoreContext,Clamp,Stat,Pick,Popover,Confirm,DateCellButton,Blank,MenuPopover,ValuePopover,SheetToolbar,SheetActions,SheetHeading,SheetColumnLinks,useUndo,useFullScreen,dateMax,draftStep,savedStep} from "./sheet-ui";
 import {StatusRing,ServiceBars,type ChartStatus} from "./summary";
 import "./sheet.css";
 import "../procurement/procurement-tracker.css";
@@ -130,9 +130,9 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
       &&(!q||config.search(v).toLowerCase().includes(q));
   };
   const shown=rows.filter(({v})=>matches(v));
-  const sheetPage=useSheetPage(shown,JSON.stringify([search,picks,status]));
   const scope=shown.map(row=>row.v);
   const servicesInScope=new Set(scope.map(v=>String(v[config.lead.service]??"")));
+
   const service=servicePick?picks[servicePick.label]??"":"";
   const setService=(v:string)=>servicePick&&setPicks(x=>({...x,[servicePick.label]:v}));
   const flip=(key:string)=>setStatus(s=>s===key?"":key);
@@ -140,11 +140,17 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
   const clear=()=>{setSearch("");setPicks({});setStat("");setStatus("");};
 
   function mutate(item:FlatItem,change:(v:FlatValues)=>FlatValues){
-    undo.push(draftStep(setDrafts,item.id,drafts[item.id]));
-    setDrafts(d=>{
-      const original=toInput(fields,item),next=change({...(d[item.id]??original)}),copy={...d};
-      if(same(next,original))delete copy[item.id];else copy[item.id]=next;
-      return copy;
+    const original=toInput(fields,item);
+    const before=drafts[item.id];
+    const previous=before??original;
+    const next=change(structuredClone(previous));
+    if(same(next,previous))return;
+    undo.push(draftStep(setDrafts,item.id,before,original,saveCtx));
+    setDrafts(current=>{
+      const updated={...current};
+      if(same(next,original))delete updated[item.id];
+      else updated[item.id]=next;
+      return updated;
     });
   }
   const setValue=(item:FlatItem,key:string,value:unknown)=>mutate(item,v=>({...v,[key]:value as FlatValues[string]}));
@@ -162,10 +168,9 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
     setSaving(true);setError("");
     try{
       const changes=Object.entries(drafts).map(([id,item])=>({id,version:items.find(i=>i.id===id)!.version,item}));
-      const before=changes.map(c=>({id:c.id,item:toInput(fields,items.find(i=>i.id===c.id)!)}));
       const result=await send("PUT",{changes});
       upsert(result.items);setDrafts({});setMessage(`${result.items.length} ${result.items.length===1?"row":"rows"} saved`);
-      undo.push(savedStep(saveCtx,"last save",before));
+      undo.commit(changes.map(change=>change.id),true);
     }catch(e:any){setError(e.message);}finally{setSaving(false);}
   }
   const actions=data&&<SheetActions addLabel={config.addLabel}
@@ -241,7 +246,6 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
         <SheetHeading title={`All ${config.noun}s`} rowLabel={`${config.noun}s`} shown={shown.length} total={items.length}
           filtered={filtered} search={search} onSearch={setSearch} placeholder={config.searchHint} actions={actions}/>
         <SheetColumnLinks groups={groups} onJump={jumpTo}/>
-        {sheetPage.navigation}
         <div className="tdt-sheet-wrap" ref={sheet}>
           <table className="tdt-sheet prt-sheet">
             <thead>
@@ -255,7 +259,7 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
               </tr>
             </thead>
             <tbody>
-              {sheetPage.visible.map(r=>{
+              {shown.map(r=>{
                 const late=config.late?.(r.v,asOf);
                 const svc=leadField(config.lead.service),title=leadField(config.lead.title);
                 return <tr key={r.item.id} className={`${late?"tdt-late":""}${drafts[r.item.id]?" tdt-row-dirty":""}`}>
@@ -304,7 +308,10 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
     {editing&&data.project&&<Editor serviceOptions={serviceOptions} config={config} projectId={data.project.id} editing={editing} canEdit={canEdit} asOf={asOf} send={send} onClose={()=>setEditing(null)}
       onDelete={editing.item?()=>{const item=editing.item!;setEditing(null);setDeleting(item);}:undefined}
       onSaved={(item,msg)=>{
-        if(editing.item)undo.push(savedStep(saveCtx,`edit of ${config.docOf(toInput(fields,item))}`,[{id:item.id,item:toInput(fields,editing.item)}]));
+        if(editing.item){
+          undo.commit([item.id]);
+          undo.push(savedStep(saveCtx,`edit of ${config.docOf(toInput(fields,item))}`,item.id,editing.input));
+        }
         upsert([item]);setDrafts(d=>{const c={...d};delete c[item.id];return c;});setEditing(null);setMessage(msg);}}/>}
   </div></MoreContext.Provider>;
 }

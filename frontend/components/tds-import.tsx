@@ -3,12 +3,11 @@
 import {useEffect,useId,useRef,useState} from "react";
 import {Upload} from "lucide-react";
 import {workspaceEvent,type SavedWorkspace} from "@/lib/local-workspace";
-import type {TdsPreview,TdsImportEntry,ImportRow} from "@/app/api/tds-import/server-tds-import";
+import type {TdsPreview,TdsImportEntry,ImportRow,WorkbookTracker} from "@/app/api/tds-import/server-tds-import";
 
-import type {RegisterSection} from "@/lib/register-schema";
 
 const rowKey=(row:ImportRow)=>row.tracker+":"+row.id;
-const names={tds:"TDS",procurement:"Procurement",design:"Design"};
+const names={tds:"TDS",procurement:"Procurement",design:"Drawing",wms:"WMS"};
 type Preview=TdsPreview&{version:number;digest:string};
 
 export default function TdsImport({projectId}:{projectId:string}){
@@ -18,7 +17,7 @@ export default function TdsImport({projectId}:{projectId:string}){
   const [file,setFile]=useState<File>();
   const [preview,setPreview]=useState<Preview>();
   const [selected,setSelected]=useState<Set<string>>(new Set());
-  const [tracker,setTracker]=useState<RegisterSection>();
+  const [tracker,setTracker]=useState<WorkbookTracker>();
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [success,setSuccess]=useState("");
@@ -46,6 +45,7 @@ export default function TdsImport({projectId}:{projectId:string}){
       if(!review){
         const resultPreview=result as Preview;
         setPreview(resultPreview);
+        setSelected(new Set(resultPreview.rows.map(rowKey)));
         setTracker(resultPreview.rows[0]?.tracker??resultPreview.trackers?.[0]?.section);
         return;
       }
@@ -73,7 +73,7 @@ export default function TdsImport({projectId}:{projectId:string}){
     {success&&<p role="status" className="tds-import-message">{success}</p>}
     <dialog className="tds-import-dialog" aria-labelledby={titleId} ref={dialog} onCancel={event=>{if(busy)event.preventDefault();}}>
       <h2 id={titleId}>Upload workbook</h2>
-      <p>Review changes for TDS, Procurement and Design, then choose which rows to apply. New rows need a name and trade. Blank cells preserve saved values.</p>
+      <p>Review the updates and new rows found in TDS, WMS, Procurement and Drawing. Unchanged rows are skipped and blank cells preserve saved values. Clear any selection you want to skip before applying.</p>
       <form onSubmit={event=>{event.preventDefault();void submit();}}>
         <label>Excel workbook (.xlsx, up to 5 MB)
           <input ref={fileInput} type="file" accept=".xlsx" disabled={busy} onChange={event=>{
@@ -93,7 +93,8 @@ export default function TdsImport({projectId}:{projectId:string}){
             </button>;
           })}
         </div>
-        <p role="status">{preview.trackers?.filter(item=>item.section===tracker).map(item=>item.sheet).join(" · ")} · {visible.filter(row=>!row.isNew).length} updates · {visible.filter(row=>row.isNew).length} additions</p>
+        <p role="status">{preview.trackers?.filter(item=>item.section===tracker).map(item=>item.sheet).join(" · ")} · {visible.filter(row=>!row.isNew).length} updates · {visible.filter(row=>row.isNew).length} additions · {preview.trackers?.filter(item=>item.section===tracker).reduce((total,item)=>total+item.unchanged,0)??0} unchanged</p>
+        {visible.length===0&&issues.length===0&&<p>No rows to add or update in this sheet.</p>}
         {issues.length>0&&<details open key={tracker}>
           <summary>{issues.length} issues to review</summary>
           <ul className="tds-import-review">{issues.map((issue,index)=><li key={index}>{issue.sheet}{issue.line>0?" · Row "+issue.line:""} · {issue.message}</li>)}</ul>
@@ -113,7 +114,7 @@ export default function TdsImport({projectId}:{projectId:string}){
               if(row.addToTds)changes.push({key:"tds-membership",label:"TDS register",before:null,after:"Include in TDS"});
               if(row.addToProcurement||(row.isNew&&row.tracker==="tds"&&!sections.includes("procurement")))changes.push({key:"procurement-membership",label:"Procurement register",before:null,after:"Include in Procurement"});
               return <tbody key={rowKey(row)}>{changes.map((change,index)=><tr key={(change.section??"tds")+":"+change.key}>
-                {index===0&&<td rowSpan={changes.length}>{row.sheet} · Row {row.line}<br/>{row.name}<br/><strong>{row.isNew?"New material":"Existing material"}</strong></td>}
+                {index===0&&<td rowSpan={changes.length}>{row.sheet} · Row {row.line}<br/>{row.name}<br/><strong>{row.isNew?"New record":"Existing record"}</strong></td>}
                 <td>{change.label}{change.manual&&<small> · Manually edited</small>}</td><td>{change.before??"—"}</td><td>{change.after}</td>
                 {index===0&&<td rowSpan={changes.length}>
                   <button className="btn" type="button" aria-pressed={chosen} disabled={busy}

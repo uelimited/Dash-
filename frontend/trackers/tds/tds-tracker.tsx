@@ -11,7 +11,7 @@ import {TDS_FIELDS,TDS_SERVICES,TDS_STATUSES,NOT_SUBMITTED,INSTALLATION_PRIORITI
   latestRevision,latestStatus,countItems,revisionLabel,newRevision,emptyItem,tenderMakeOptions,
   type TdsItem,type TdsItemInput,type TdsPayload,type TdsRevision,type TdsStatus} from "./schema";
 import {FinalMakePicker} from "../shared/final-make-picker";
-import {today,fmtDate,same,request,MoreContext,Clamp,DatePick,Stat,Drop,Blank,Pick,Popover,Confirm,SheetToolbar,SheetActions,SheetHeading,SheetColumnLinks,useSheetPage,scrollToSheetGroup,useUndo,useFullScreen,draftStep,savedStep} from "../shared/sheet-ui";
+import {today,fmtDate,same,request,MoreContext,Clamp,DatePick,Stat,Drop,Blank,Pick,Popover,Confirm,SheetToolbar,SheetActions,SheetHeading,SheetColumnLinks,scrollToSheetGroup,useUndo,useFullScreen,draftStep,savedStep} from "../shared/sheet-ui";
 import "../shared/sheet.css";
 import "../procurement/procurement-tracker.css";
 
@@ -119,7 +119,6 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
   const scopedRows=activeOverviewScope ? rows.filter(row=>activeOverviewScope.ids.has(row.item.id)) : rows;
   const shown=scopedRows.filter(({v})=>matches(v));
   const servicesInTable=new Set(shown.map(({v})=>v.service));
-  const sheetPage=useSheetPage(shown,JSON.stringify([filters,overviewFilterCleared]));
 
   const ringItems=rows.map(row=>row.v);
   const ringCount=(key:string)=>ringItems.filter(v=>statusKey(v)===key).length;
@@ -131,11 +130,20 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
   const toggle=(key:"status"|"fix"|"priority",value:string)=>setFilters(f=>({...f,[key]:f[key]===value?"":value}));
 
   function mutate(item:TdsItem):Mutate{
-    return change=>{undo.push(draftStep(setDrafts,item.id,drafts[item.id]));setDrafts(d=>{
-      const original=toInput(item),next=change(structuredClone(d[item.id]??original)),copy={...d};
-      if(same(next,original))delete copy[item.id];else copy[item.id]=next;
-      return copy;
-    });};
+    return change=>{
+      const original=toInput(item);
+      const before=drafts[item.id];
+      const previous=before??original;
+      const next=change(structuredClone(previous));
+      if(same(next,previous))return;
+      undo.push(draftStep(setDrafts,item.id,before,original,saveCtx));
+      setDrafts(current=>{
+        const updated={...current};
+        if(same(next,original))delete updated[item.id];
+        else updated[item.id]=next;
+        return updated;
+      });
+    };
   }
   function openPop(kind:PopKind,item:TdsItem,el:HTMLElement,rev?:number){
     setPop(p=>p&&p.kind===kind&&p.itemId===item.id&&p.rev===rev?null:{kind,itemId:item.id,anchor:el.getBoundingClientRect(),rev});
@@ -154,10 +162,9 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
     setSaving(true);setError("");
     try{
       const changes=Object.entries(drafts).map(([id,item])=>({id,version:items.find(i=>i.id===id)!.version,item}));
-      const before=changes.map(c=>({id:c.id,item:toInput(items.find(i=>i.id===c.id)!)}));
       const result=await send(projectId,"PUT",{changes});
       upsert(result.items);setDrafts({});setMessage(`${result.items.length} ${result.items.length===1?"row":"rows"} saved`);
-      undo.push(savedStep(saveCtx,"last save",before));
+      undo.commit(changes.map(change=>change.id),true);
     }catch(e:any){setError(e.message);}finally{setSaving(false);}
   }
   const actions=data&&<SheetActions addLabel="Add submittal"
@@ -212,7 +219,6 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
           filtered={filtered} search={filters.search} onSearch={search=>setFilters(f=>({...f,search}))}
           placeholder="Search documents, makes or comments" actions={actions}/>
         <SheetColumnLinks groups={columnGroups} onJump={name=>scrollToSheetGroup(sheet.current,name)}/>
-        {sheetPage.navigation}
         <div className="tdt-sheet-wrap" ref={sheet}>
           <table className="tdt-sheet prt-sheet">
             <thead>
@@ -229,7 +235,7 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
              <th>PO Status</th><th className="tdt-c-dates">PO Reply Date</th><th className="tdt-c-comment">Remarks</th>
             </tr></thead>
             <tbody>
-              {sheetPage.visible.map(({item,v,n})=>{
+              {shown.map(({item,v,n})=>{
                 const s=latestStatus(v),late=isOverdue(v),comments=[...withLatest(v)].sort((a,b)=>a.revision-b.revision);
                 return <tr key={item.id} className={`${late?"tdt-late":""}${drafts[item.id]?" tdt-row-dirty":""}`}>
                   <td className="tdt-c-sno tdt-sticky"><div className="tdt-sno"><span>{n}</span>{canEdit&&<span className="tdt-row-actions">
@@ -254,7 +260,7 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
                         <RevList hideInitialLabel list={list.filter(r=>r[key]).map(r=>({n:r.revision,text:fmtDate(r[key]),old:r.revision!==last}))}
                           onPick={(n,el)=>openPop("revInfo",item,el,n)} label={n=>`${revisionLabel(n)} details for ${v.documentNo}`}/>
                         {canEdit&&<DatePick max={asOf} label={`Set ${key==="replyDate"?"reply":"submission"} date for ${v.documentNo}`} onPick={date=>mutate(item)(x=>
-                          key==="replyDate"?setRevision(x,latestRevision(x)?.revision??0,{replyDate:date}):applyDate(x,toInput(item),key,date))}/>}
+                          key==="replyDate"?setRevision(x,latestRevision(x)?.revision??0,{replyDate:date}):addSubmissionDate(x,date))}/>}
                       </div></td>;
                   })}
                   <td className={`tdt-c-comment tdt-edit${dirtyField(item,v,x=>x.revisions.map(r=>r.comment))}`}>
@@ -299,23 +305,22 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
     {editing&&data.project&&<Editor serviceOptions={serviceOptions} projectId={data.project.id} editing={editing} canEdit={canEdit} onClose={()=>setEditing(null)}
       onDelete={editing.item?()=>{const item=editing.item!;setEditing(null);setDeleting(item);}:undefined}
       onSaved={(item,msg)=>{
-        if(editing.item)undo.push(savedStep(saveCtx,`edit of ${item.documentNo}`,[{id:item.id,item:toInput(editing.item)}]));
+        if(editing.item){
+          undo.commit([item.id]);
+          undo.push(savedStep(saveCtx,`edit of ${item.documentNo}`,item.id,editing.input));
+        }
         upsert([item]);setDrafts(d=>{const c={...d};delete c[item.id];return c;});setEditing(null);setMessage(msg);}}/>}
   </div></MoreContext.Provider>;
 }
 
-/**
- * Picking a date never overwrites a saved one: if the latest revision already has this date,
- * the new date starts the next revision (R0 → R1 → R2). Revisions added in the current unsaved
- * edit, or a latest revision without this date yet, are filled in place.
- */
-function applyDate(v:TdsItemInput,original:TdsItemInput,key:"targetDate"|"submissionDate",date:string):TdsItemInput{
-  const current={...v,revisions:withLatest(v)},latest=latestRevision(current)!;
-  const savedMax=Math.max(-1,...original.revisions.map(r=>r.revision));
-  if(latest.revision>savedMax||!latest[key])return setRevision(current,latest.revision,{[key]:date});
-  if(latest[key]===date)return v;
+/** Fill the current revision's first submission date, then append a revision for each new date. */
+function addSubmissionDate(value:TdsItemInput,date:string):TdsItemInput{
+  const current={...value,revisions:withLatest(value)};
+  const latest=latestRevision(current)!;
+  if(!latest.submissionDate)return setRevision(current,latest.revision,{submissionDate:date});
+  if(latest.submissionDate===date)return value;
   const next=addRevision(current);
-  return next===current?setRevision(current,latest.revision,{[key]:date}):setRevision(next,latest.revision+1,{[key]:date});
+  return next===current?value:setRevision(next,latest.revision+1,{submissionDate:date});
 }
 
 function Status({value}:{value:TdsStatus|null}){return <span className={`tdt-status ${statusClass(value)}`}>{value??NOT_SUBMITTED}</span>;}

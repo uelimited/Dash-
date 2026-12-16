@@ -55,47 +55,69 @@ export function Clamp({children,title,lines=3,fade=true}:{children:ReactNode;tit
   </div>;
 }
 
-/**
- * One-step undo for edits made in the table (a make picked, a status or date changed …).
- * Only the latest edit can be undone, and only once. Adding or deleting a row is never undone:
- * a row goes away only through Delete.
- */
-export type UndoEntry={label:string;run:()=>Promise<void>|void;key?:string};
+type UndoEntry={label:string;run:()=>Promise<void>|void;draft?:{id:string;saved:UndoEntry}};
+
 export function useUndo(){
-  const [entry,setEntry]=useState<UndoEntry|null>(null),[busy,setBusy]=useState(false);
-  const typing=useRef<{key:string;at:number}|null>(null);
+  const [entries,setEntries]=useState<UndoEntry[]>([]);
+  const [busy,setBusy]=useState(false);
+  const undoing=useRef(false);
+  const entry=entries.at(-1);
   return {
     last:entry?.label??null,busy,
-    /** Replaces the undo step. Repeated edits of the same row in quick succession (typing) count as one step. */
-    push(next:UndoEntry){
-      const now=Date.now(),prev=typing.current;
-      typing.current=next.key?{key:next.key,at:now}:null;
-      if(next.key&&prev?.key===next.key&&now-prev.at<1500)return;
-      setEntry(next);
+    push(next:UndoEntry){setEntries(previous=>[...previous,next]);},
+    clear(){setEntries([]);},
+    commit(ids:readonly string[], discardOtherDrafts=false){
+      const savedIds=new Set(ids);
+      setEntries(previous=>previous.flatMap(step=>{
+        if(!step.draft)return [step];
+        if(savedIds.has(step.draft.id))return [step.draft.saved];
+        return discardOtherDrafts?[]:[step];
+      }));
     },
-    clear(){typing.current=null;setEntry(null);},
-    /** Runs the undo step. Throws if it could not be undone (the step is kept so it can be retried). */
     async undo(){
-      if(!entry)return null;
+      if(!entry||undoing.current)return null;
+      undoing.current=true;
       setBusy(true);
-      try{await entry.run();typing.current=null;setEntry(null);return entry.label;}finally{setBusy(false);}
+      try{
+        await entry.run();
+        setEntries(previous=>previous.filter(step=>step!==entry));
+        return entry.label;
+      }finally{
+        undoing.current=false;
+        setBusy(false);
+      }
     },
   };
 }
 export type Undo=ReturnType<typeof useUndo>;
 
-/** Records an unsaved table edit of one row, so Undo puts that row's draft back to how it was. */
-export function draftStep<V>(setDrafts:(fn:(d:Record<string,V>)=>Record<string,V>)=>void,id:string,before:V|undefined):UndoEntry{
-  return {key:`draft:${id}`,label:"last edit",run:()=>setDrafts(d=>{const c={...d};if(before===undefined)delete c[id];else c[id]=before;return c;})};
+type SaveContext<I>={send:(method:string,body:unknown)=>Promise<any>;current:()=>I[];upsert:(rows:I[])=>void};
+
+/** Before saving, Undo restores the draft. After saving, it restores the same edit through the API. */
+export function draftStep<V,I extends {id:string;version:number}>(
+  setDrafts:(fn:(drafts:Record<string,V>)=>Record<string,V>)=>void,
+  id:string,before:V|undefined,original:V,context:SaveContext<I>,
+):UndoEntry{
+  return {
+    label:"last edit",
+    draft:{id,saved:savedStep(context,"last edit",id,before??original)},
+    run:()=>setDrafts(drafts=>{
+      const next={...drafts};
+      if(before===undefined)delete next[id];else next[id]=before;
+      return next;
+    }),
+  };
 }
 
-/** Undo step for saved table edits: puts the rows back to how they were before the save. */
-export function savedStep<I extends {id:string;version:number}>({send,current,upsert}:{
-  send:(method:string,body:unknown)=>Promise<any>;current:()=>I[];upsert:(list:I[])=>void;
-},label:string,before:{id:string;item:unknown}[]):UndoEntry{
-  const versionOf=(id:string)=>{const row=current().find(i=>i.id===id);if(!row)throw new Error("That row has been deleted, so this change cannot be undone.");return row.version;};
+export function savedStep<I extends {id:string;version:number}>(
+  {send,current,upsert}:SaveContext<I>,label:string,id:string,item:unknown,
+):UndoEntry{
   return {label,run:async()=>{
-    const result=await send("PUT",{changes:before.map(b=>({id:b.id,version:versionOf(b.id),item:b.item}))});upsert(result.items);}};
+    const row=current().find(record=>record.id===id);
+    if(!row)throw new Error("That row has been deleted, so this change cannot be undone.");
+    const result=await send("PATCH",{id,version:row.version,item});
+    upsert([result.item]);
+  }};
 }
 
 /** Full-screen table: on/off, Escape leaves it. Spread `full`/`onFull` into SheetActions and add `tdt-full` to the sheet section. */
@@ -107,23 +129,6 @@ export function useFullScreen(){
     document.addEventListener("keydown",esc);return()=>document.removeEventListener("keydown",esc);
   },[full]);
   return {full,onFull:()=>setFull(f=>!f)};
-}
-
-const SHEET_PAGE_SIZE = 100;
-
-export function useSheetPage<T>(rows: readonly T[], filters: string) {
-  const [selection, setSelection] = useState({ filters, page: 0 });
-  const lastPage = Math.max(0, Math.ceil(rows.length / SHEET_PAGE_SIZE) - 1);
-  const page = selection.filters === filters ? Math.min(selection.page, lastPage) : 0;
-  const start = page * SHEET_PAGE_SIZE;
-  const end = Math.min(start + SHEET_PAGE_SIZE, rows.length);
-  const visible = rows.slice(start, end);
-  const navigation = lastPage > 0 ? <nav className="prt-jump" aria-label="Table pages">
-    <button type="button" disabled={page === 0} onClick={() => setSelection({filters, page:page - 1})}>Previous</button>
-    <span aria-live="polite">{start + 1}–{end} of {rows.length}</span>
-    <button type="button" disabled={page === lastPage} onClick={() => setSelection({filters, page:page + 1})}>Next</button>
-  </nav> : null;
-  return { visible, navigation };
 }
 
 export function SheetHeading({ title, rowLabel, shown, total, filtered, search, onSearch, placeholder, actions }: {

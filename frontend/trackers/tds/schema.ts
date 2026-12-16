@@ -97,12 +97,12 @@ export function tenderMakeOptions(text: string): { label: string; makes: string[
     const line = raw.trim(); if (!line) continue;
     const m = line.match(/^([^:/()]{1,60}):\s*(.*)$/);
     const label = m ? m[1].trim() : "", body = m ? m[2] : line;
-    // Split on "/" outside brackets, so "ABB (Lumina / Classic)" stays one make.
+    // Split on commas and slashes outside brackets, so "ABB (Lumina / Classic)" stays one make.
     const parts: string[] = []; let depth = 0, cur = "";
     for (const ch of body) {
       if (ch === "(" || ch === "[") depth++;
       if (ch === ")" || ch === "]") depth = Math.max(0, depth - 1);
-      if (ch === "/" && depth === 0) { parts.push(cur); cur = ""; } else cur += ch;
+      if ((ch === "," || ch === "/") && depth === 0) { parts.push(cur); cur = ""; } else cur += ch;
     }
     parts.push(cur);
     const makes = parts.map(p => p.trim()).filter(p => p && p !== "—" && !/not in |not named|^reputed|civil item/i.test(p) && !seen.has(p.toLowerCase()));

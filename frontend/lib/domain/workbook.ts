@@ -19,9 +19,10 @@ export async function prepareWorkbook(input: WorkbookRequest) {
   if(input.selection.length!==preview.rows.length)throw new RowEditError("The selection changed. Run the preview again.",409);
   const selected=preview.rows.filter((_,index)=>input.selection?.[index]==="1");
   if(!selected.length)throw new RowEditError("Select at least one row to apply.");
-  const selectedMaterials=new Set(selected.filter(row=>row.isNew&&row.tracker!=="design").map(row=>row.id));
+  const selectedMaterials=new Set(selected.filter(row=>row.isNew&&row.tracker!=="design"&&row.tracker!=="wms").map(row=>row.id));
   const selectedDrawings=selected.filter(row=>row.isNew&&row.tracker==="design");
-  if(project.items.length+selectedMaterials.size>10000||project.design.length+selectedDrawings.length>10000)
+  const selectedWms=selected.filter(row=>row.tracker==="wms");
+  if((project.wms?.length??0)+selectedWms.filter(row=>row.isNew).length>10000||project.items.length+selectedMaterials.size>10000||project.design.length+selectedDrawings.length>10000)
     throw new RowEditError("The project would exceed its register limit.");
   const entry:TdsImportEntry={
     id:importId(),filename:input.filename,email:"Local user",importedAt:new Date().toISOString(),
@@ -31,6 +32,7 @@ export async function prepareWorkbook(input: WorkbookRequest) {
   const batches:Parameters<typeof applyBatches>[1]=[];
   const materialIds=new Set(project.items.map(row=>row.id));
   for(const {section,sheet} of preview.trackers){
+    if(section==="wms")continue;
     const group=selected.filter(row=>row.tracker===section&&row.sheet===sheet);
     if(!group.length)continue;
     const batch=(register:typeof section,includeEmbedded=false)=>{
@@ -55,6 +57,14 @@ export async function prepareWorkbook(input: WorkbookRequest) {
     if(section==="tds"&&linkProcurement)batch("procurement",true);
   }
   const next=applyBatches(project,batches);
+  if(selectedWms.length){
+    const rows=new Map((next.wms??[]).map(row=>[row.id,row]));
+    for(const row of selectedWms){
+      rows.set(row.id,{...rows.get(row.id),id:row.id,...Object.fromEntries(row.changes.map(change=>[change.key,change.after]))});
+    }
+    next.wms=[...rows.values()];
+    next.history=[{id:entry.id+"-wms",name:`WMS updated from ${entry.filename}`,date:entry.importedAt},...next.history].slice(0,1000);
+  }
   if(layouts.tds?.columns.length&&selected.some(row=>row.tracker==="tds"))next.trackerWorkbook=layouts.tds;
   const selectedProcurement=selected.find(row=>row.tracker==="procurement");
   if(selectedProcurement?.sheet){
@@ -64,7 +74,7 @@ export async function prepareWorkbook(input: WorkbookRequest) {
   const materials=new Map(next.items.map(row=>[row.id,row]));
   const original=new Map(project.items.map(row=>[row.id,row]));
   for(const imported of selected){
-    if(imported.tracker==="design")continue;
+    if(imported.tracker==="design"||imported.tracker==="wms")continue;
     const row=materials.get(imported.id)!;
     const previous=original.get(row.id);
     if(imported.isNew&&!row.registerSections)row.registerSections=[];
