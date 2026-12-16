@@ -1,5 +1,5 @@
 "use client";
-import FlatTracker,{type FlatColumn,type FlatConfig} from "../shared/flat-tracker";
+import FlatTracker,{type FlatConfig} from "../shared/flat-tracker";
 import {fmtDate,today} from "../shared/sheet-ui";
 import type {FlatValues} from "../shared/flat";
 import {chartStatuses} from "../shared/summary";
@@ -39,36 +39,27 @@ const setSheetStatus=(v:FlatValues,s:string|null):FlatValues=>{
   if(s===UNDER_REVIEW&&sentBack(v,n)&&n<LAST_REV)return {...v,[`r${n+1}Submitted`]:today(),[`r${n+1}Status`]:null};
   return {...v,[`r${n}Status`]:status};
 };
-const revisionColumns = REVISIONS.flatMap((revision): FlatColumn[] => {
-  const group = "R" + revision;
-  return [
-    {group,label:"Submitted Date",cls:"prt-c-date",key:group.toLowerCase()+"Submitted"},
-    {group,label:"Transmittal No.",cls:"prt-c-no tdt-mono",key:group.toLowerCase()+"Transmittal"},
-    {group,label:"Returned Date",cls:"prt-c-date",key:group.toLowerCase()+"Returned"},
-    {group,label:"Status",cls:"tdt-c-status",key:group.toLowerCase()+"Status",
-      show:v=>chip(v[group.toLowerCase()+"Status"] as string|null)},
-  ];
-});
 const submittedDate=(v:FlatValues)=>{const n=latestRev(v);return n===null?null:v[`r${n}Submitted`] as string|null;};
 
 export const DRAWING_CONFIG:FlatConfig={
-  api:"/api/trackers/drawing",noun:"drawing",heading:"Drawings",addLabel:"Add drawing",
+  api:"/dash-api/trackers/drawing",noun:"drawing",heading:"Drawings",addLabel:"Add drawing",
   emptyTitle:"No drawings yet",
   fields:DRAWING_FIELDS,blank:emptyDrawing,
+  groupByService:true,
   lead:{service:"service",title:"title",serviceLabel:"Service",titleLabel:"Drawing Title"},
   docOf:v=>String(v.ourDrawingNo||v.refDrawingNo||v.title||"drawing"),
   columns:[
     {group:"Drawing",label:"Drawing Type",cls:"prt-c-cmp",key:"drawingType"},
     {group:"Drawing",label:"Area / Floor",cls:"prt-c-fix",key:"area"},
-    {group:"GFC drawing from client",label:"LOD Model",cls:"prt-c-fix",key:"lodModel"},
-    {group:"GFC drawing from client",label:"Ref. Drawing No.",cls:"tdt-c-doc tdt-mono",key:"refDrawingNo"},
-    {group:"GFC drawing from client",label:"Ref. Rev",key:"refRev"},
-    {group:"GFC drawing from client",label:"Received",cls:"prt-c-date",key:"receivedDate"},
-    {group:"GFC drawing from client",label:"Transmittal No. (In)",cls:"prt-c-no tdt-mono",key:"transmittalIn"},
-    {group:"Convert to LOD",label:"Convert to LOD Model",cls:"prt-c-fix",key:"lodConvert"},
-    {group:"Convert to LOD",label:"Submitted Date",cls:"prt-c-date",key:"lodSubmitted"},
-    {group:"Convert to LOD",label:"Submission Target Date",cls:"prt-c-date",key:"lodTarget"},
-    {group:"Convert to LOD",label:"Latest Status",cls:"tdt-c-status",key:"lodStatus",show:v=>chip(v.lodStatus as string|null)},
+    {group:"GFC drawing received from client",label:"Drawing Type",cls:"prt-c-fix",key:"lodModel"},
+    {group:"GFC drawing received from client",label:"Ref. Drawing No.",cls:"tdt-c-doc tdt-mono",key:"refDrawingNo"},
+    {group:"GFC drawing received from client",label:"Ref. Rev",key:"refRev"},
+    {group:"GFC drawing received from client",label:"Received",cls:"prt-c-date",key:"receivedDate"},
+    {group:"GFC drawing received from client",label:"Submitted No. (In)",cls:"prt-c-no tdt-mono",key:"transmittalIn"},
+    {group:"Converted to Model",label:"Converted to Model",cls:"prt-c-fix",key:"lodConvert"},
+    {group:"Converted to Model",label:"Submitted Date",cls:"prt-c-date",key:"lodSubmitted"},
+    {group:"Converted to Model",label:"Submission Target Date",cls:"prt-c-date",key:"lodTarget"},
+    {group:"Converted to Model",label:"Latest Status",cls:"tdt-c-status",key:"lodStatus",show:v=>chip(v.lodStatus as string|null)},
     {group:"Our shop drawing",label:"Our Drawing No.",cls:"tdt-c-doc tdt-mono",key:"ourDrawingNo"},
     {group:"Our shop drawing",label:"Submitted Date",cls:"prt-c-date",calc:v=>{const d=submittedDate(v);return d?<span className="dwg-sub"><b className="tdt-revtag">R{latestRev(v)}</b>{fmtDate(d)}</span>:null;},
       edit:{kind:"date",label:"Submitted Date",get:submittedDate,set:(v,d)=>({...v,[`r${writeRev(v)}Submitted`]:d})}},
@@ -77,7 +68,6 @@ export const DRAWING_CONFIG:FlatConfig={
         get:v=>latestStatus(v),set:setSheetStatus}},
     {group:"Our shop drawing",label:"Submission Target Date",cls:"prt-c-date",key:"targetSubmission",
       show:v=><span className={submissionOverdue(v,today())?"prt-late":""}>{fmtDate(v.targetSubmission as string|null)}</span>},
-    ...revisionColumns,
     {group:"Latest status",label:"Latest Rev",calc:v=>{const revision=latestRev(v);return revision===null?null:"R"+revision;}},
     {group:"Latest status",label:"Latest Status",cls:"tdt-c-status",calc:v=>chip(latestStatus(v))},
     {group:"Latest status",label:"Days with Consultant",cls:"tdt-num",calc:(v,asOf)=>daysWithConsultant(v,asOf)},
@@ -108,7 +98,7 @@ export const DRAWING_CONFIG:FlatConfig={
     {label:"Area",options:AREAS,match:(v,x)=>v.area===x},
     {label:"Latest status",options:LATEST_STATUSES,match:(v,x)=>latestStatus(v)===x},
   ],
-  chart:{statusTitle:"Drawing status",serviceTitle:"Drawings by service",statusPick:"Latest status",
+  chart:{statusTitle:"Drawing status",serviceTitle:"Drawings by service",hideEmptyServices:true,statusPick:"Latest status",
     statuses:chartStatuses(["Approved","Approved with Comments","Under Review","Review & Resubmit","Rejected","For Reference","Pending"],{"Approved with Comments":"Approved with comments","Review & Resubmit":"Review & resubmit"}),
     statusOf:v=>latestStatus(v),done:v=>{const s=latestStatus(v);return s==="Approved"||s==="Approved with Comments";},doneLabel:"approved",doneFoot:"approved, including comments"},
   searchHint:"Search title, drawing no., transmittal, remarks",

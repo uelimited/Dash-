@@ -40,7 +40,7 @@ function guessDiscipline(n:string){
 export async function uploadDocument(projectId:string,file:File,folder:string,discipline:string){
   const query=new URLSearchParams({project:projectId,folder,name:file.name});
   if(folder===DRAWINGS_FOLDER&&discipline)query.set("discipline",discipline);
-  const response=await fetch(`/api/project-documents?${query}`,{method:"POST",body:file,credentials:"same-origin",headers:{"Content-Type":"application/octet-stream","X-Dash-Request":"1"}});
+  const response=await fetch(`/dash-api/project-documents?${query}`,{method:"POST",body:file,credentials:"same-origin",headers:{"Content-Type":"application/octet-stream","X-Dash-Request":"1"}});
   const data=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(data.error||`${file.name} could not be uploaded.`);
   return data as {path:string};

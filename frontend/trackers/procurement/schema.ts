@@ -1,3 +1,4 @@
+import type {TrackerWorkbookData} from "@/lib/project";
 // Procurement & Delivery tracker.
 // Single source of truth for fields, allowed values, worked-out columns (stage, balance …) and summary counts.
 // Used by the frontend page and by backend/trackers/procurement (validation + DB mapping).
@@ -52,6 +53,7 @@ export type ProcItem = {
   orderType: string | null;
   poNo: string;
   poDate: string | null;
+  poReplyDate: string | null;
   orderQty: number | null;
   orderValue: number | null;     // ₹, excl. GST
   indentNo: string;
@@ -67,7 +69,7 @@ export type ProcItem = {
 export type ProcProject = { id: string; code: string; name: string };
 /** TDS status / proposed makes of the TDS item with the same Document No. */
 export type TdsLink = { status: string | null; makes: string[]; priority?: string | null };
-export type ProcPayload = { project: ProcProject | null; items: ProcItem[]; tds: Record<string, TdsLink> };
+export type ProcPayload = { project: ProcProject | null; items: ProcItem[]; tds: Record<string, TdsLink>; workbook?: TrackerWorkbookData; serials?: Record<string,string|number> };
 
 export type ProcItemInput = Omit<ProcItem, "id" | "projectId" | "position" | "version" | "dashStage">;
 export type ProcFieldKey = Exclude<keyof ProcItemInput, "lots">;
@@ -92,15 +94,16 @@ export const PROC_FIELDS: ProcField[] = [
   { key: "vendor", label: "Vendor / Supplier", kind: "text", max: 200, section: "Material" },
   { key: "rfqDate", label: "RFQ Date", kind: "date", section: "RFQ" },
   { key: "rfqStatus", label: "RFQ Status", short: "Status", kind: "select", options: RFQ_STATUSES, section: "RFQ" },
-  { key: "rfqTargetDate", label: "RFQ Target Date", short: "Target date", kind: "date", section: "RFQ" },
+  { hidden: true, key: "rfqTargetDate", label: "RFQ Target Date", short: "Target date", kind: "date", section: "RFQ" },
   { key: "quotesReceived", label: "Quotes Received (Nos)", short: "Quotes", kind: "int", section: "RFQ" },
   { key: "comparisonDate", label: "Comparison Date", kind: "date", section: "Comparison" },
   { key: "comparisonStatus", label: "Comparison Status", kind: "select", options: COMPARISON_STATUSES, section: "Comparison" },
-  { key: "comparisonTargetDate", label: "Comparison Target Date", short: "Target date", kind: "date", section: "Comparison" },
-  { key: "poTargetDate", label: "PO / LOI Target Date", short: "Target date", kind: "date", section: "PO / LOI" },
+  { hidden: true, key: "comparisonTargetDate", label: "Comparison Target Date", short: "Target date", kind: "date", section: "Comparison" },
+  { hidden: true, key: "poTargetDate", label: "PO / LOI Target Date", short: "Target date", kind: "date", section: "PO / LOI" },
   { key: "orderType", label: "PO / LOI", short: "Type", kind: "select", options: ORDER_TYPES, section: "PO / LOI" },
   { key: "poNo", label: "PO / LOI No.", short: "No.", kind: "text", max: 100, section: "PO / LOI" },
   { key: "poDate", label: "PO / LOI Date", short: "Date", kind: "date", section: "PO / LOI" },
+  { key: "poReplyDate", label: "PO Reply Date", short: "Reply date", kind: "date", section: "PO / LOI" },
   { key: "orderQty", label: "Order Qty", kind: "qty", section: "PO / LOI" },
   { key: "orderValue", label: "Order Value (₹, excl. GST)", short: "Value (₹)", kind: "money", section: "PO / LOI" },
   { key: "indentNo", label: "Indent No.", short: "No.", kind: "text", max: 100, section: "Site indent" },
@@ -180,7 +183,7 @@ export function countItems(items: ProcItemInput[], today: string): ProcCounts {
     deliveryOverdue: items.filter(i => deliveryOverdue(i, today)).length,
     ordered: items.filter(i => i.poDate).length,
     orderValue: items.reduce((s, i) => s + (i.orderValue ?? 0), 0),
-    byService: PROC_SERVICES.map(s => row(s, items.filter(i => i.service === s))).filter(r => r.total),
+    byService: [...new Set(items.map(item => item.service))].map(s => row(s, items.filter(i => i.service === s))).filter(r => r.total),
   };
 }
 
@@ -210,7 +213,10 @@ export function validateItemInput(input: any): ProcItemInput {
     else if (f.kind === "int" || f.kind === "qty" || f.kind === "money") v = optionalNumber(v, f.label, f.kind);
     else if (f.kind === "select") {
       v = v === undefined || v === "" ? null : v;
-      if (v !== null && !f.options!.includes(String(v))) throw new ProcValidationError(`Select a valid ${f.label}.`);
+      if (f.key === "service") {
+        v = typeof v === "string" ? v.trim() : null;
+        if (!v || v.length > 60 || /[\x00-\x1f\x7f]/.test(v)) throw new ProcValidationError(`Enter a valid ${f.label} of up to 60 characters.`);
+      } else { if (v !== null && !f.options!.includes(String(v))) throw new ProcValidationError(`Select a valid ${f.label}.`); }
     } else {
       v = v === undefined || v === null ? "" : String(v).trim();
       if ((v as string).length > (f.max ?? 4000)) throw new ProcValidationError(`${f.label} is too long.`);
@@ -237,5 +243,5 @@ export function validateItemInput(input: any): ProcItemInput {
 export const emptyItem = (): ProcItemInput => ({
   sNo: null, service: "FPS", documentNo: "", description: "", installationPriority: null, priority: null, boqQty: "", unit: "", tenderMakes: "", finalMake: "", vendor: "",
   leadTimeDays: null, rfqDate: null, rfqStatus: null, rfqTargetDate: null, quotesReceived: null, comparisonDate: null, comparisonStatus: null, comparisonTargetDate: null, poTargetDate: null, orderType: null, poNo: "",
-  poDate: null, orderQty: null, orderValue: null, indentNo: "", indentDate: null, indentQty: null, mfgClearanceDate: null, remarks: "", lots: [],
+  poDate: null, poReplyDate: null, orderQty: null, orderValue: null, indentNo: "", indentDate: null, indentQty: null, mfgClearanceDate: null, remarks: "", lots: [],
 });

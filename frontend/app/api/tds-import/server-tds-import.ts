@@ -11,14 +11,22 @@ const maxRows=3000;
 const importKeys=new Set(["trade","tdsNo","workflow","revision","tds","submitted","submissionDue","due","reply","tdsNotes","url","owner"]);
 const importColumns=[
   {key:"name",label:"Material / package",kind:undefined},
+  {key:"qty",label:"Quantity",kind:"number"},
+  {key:"unit",label:"Unit",kind:undefined},
+  {key:"trackerTenderMakes",label:"Tender Makes",kind:undefined},
+  {key:"trackerPriority",label:"Priority",kind:undefined},
+  {key:"trackerLeadTimeDays",label:"Lead Time (Days)",kind:"number"},
+  {key:"trackerInstallationPriority",label:"Installation Priority",kind:undefined},
   ...TRACKER_COLUMNS.tds.filter(column=>importKeys.has(column.key)),
 ];
 const normalize=(value:unknown)=>String(value??"").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu,"");
 const headerAliases:Record<string,string[]>={
+  trackerLeadTimeDays:["Total Lead Time (Days)","Lead Time Days","Lead Time"],
+  trackerInstallationPriority:["Instulation Priority","Install Priority"],
   id:["Material ID"], name:["Material","Material name","Package","Description","Item description","Material description","Item","Item name","Material / equipment","TDS description"],
   trade:["Service","Discipline"], tdsNo:["TDS No","TDS Number","Document No","Document Number","Submittal number"],
   tds:["Status","Latest status","TDS status"], workflow:["Review ID","Workflow number"], tdsNotes:["Remarks","TDS remarks"],
-  submissionDue:["Target Date","Planned submission date"], submitted:["Submission date","Submitted on","TDS actual submission"], reply:["Reply date","Approval date","Comments date"],
+  submissionDue:["Target Date","Planned submission date"], submitted:["Submission date","Submitted on","TDS actual submission","Latest Submission Date","Latest Submittion Date"], reply:["Reply date","Approval date","Comments date"],
 };
 const headers=new Map(Object.entries(headerAliases).flatMap(([key,labels])=>labels.map(label=>[normalize(label),key] as const)));
 for(const column of importColumns)headers.set(normalize(column.label),column.key);
@@ -32,9 +40,10 @@ const tradeAliases:Record<string,string>={fps:"Firefighting",fava:"ELV",phe:"Plu
 import type {RegisterSection} from "@/lib/register-schema";
 
 export type FieldChange={section?:"workbook"|"procurement";key:string;label:string;before:string|null;after:string|number;manual?:boolean};
-export type ImportRow={tracker?:RegisterSection;sheet?:string;line:number;id:string;name:string;isNew?:boolean;addToTds?:boolean;addToProcurement?:boolean;changes:FieldChange[]};
-export type Issue={tracker?:RegisterSection;sheet?:string;line:number;message:string};
-export type TdsPreview={trackers?:{section:RegisterSection;sheet:string}[];rows:ImportRow[];issues:Issue[];unchanged:number};
+export type WorkbookTracker=RegisterSection|"wms";
+export type ImportRow={tracker?:WorkbookTracker;sheet?:string;line:number;id:string;name:string;isNew?:boolean;addToTds?:boolean;addToProcurement?:boolean;changes:FieldChange[]};
+export type Issue={tracker?:WorkbookTracker;sheet?:string;line:number;message:string};
+export type TdsPreview={trackers?:{section:WorkbookTracker;sheet:string;unchanged:number}[];rows:ImportRow[];issues:Issue[];unchanged:number};
 export type TdsImportEntry={id:string;filename:string;email:string;importedAt:string;updated:number;added?:number;issues:number};
 
 async function checkArchive(bytes:Buffer){
@@ -74,7 +83,7 @@ const procurementHeaders:Record<string,string>={
 };
 function scalar(cell:ExcelJS.Cell):string|number|undefined{
   let raw=cell.value;
-  if(raw&&typeof raw==="object"&&"result" in raw)raw=raw.result??null;
+  if(raw&&typeof raw==="object"&&("formula" in raw||"sharedFormula" in raw))raw=raw.result??null;
   if(raw&&typeof raw==="object"&&"richText" in raw)raw=raw.richText.map(part=>part.text).join("");
   if(raw&&typeof raw==="object"&&"hyperlink" in raw)raw=raw.hyperlink;
   if(raw instanceof Date)return Number.isFinite(raw.getTime())?raw.toISOString().slice(0,10):undefined;
@@ -137,6 +146,8 @@ export function readTdsSheets(source:ExcelJS.Worksheet[]):{sheetName:string;rows
         if(cell.type===ExcelJS.ValueType.Merge||cell.value==null)return;
         const label=normalize(cell.text);
         if(label==="status"&&(normalize(sheet.name)==="mas"||["lateststatus","approvalstatus","tdsstatus"].some(status=>labels.has(status))))return;
+        const band=line>1?sheet.getRow(line-1).getCell(index):undefined;
+        if(band&&/^r\d+$/.test(normalize(band.master.text)))return;
         const key=headers.get(label);
         if(!key)return;
         if(columns.has(key))duplicates.push(cell.text);
@@ -210,7 +221,7 @@ export function readTdsSheets(source:ExcelJS.Worksheet[]):{sheetName:string;rows
       if(!index)continue;
       const cell=row.getCell(index);
       let raw=cell.value;
-      if(raw&&typeof raw==="object"&&"result" in raw)raw=raw.result??null;
+      if(raw&&typeof raw==="object"&&("formula" in raw||"sharedFormula" in raw))raw=raw.result??null;
       if(raw&&typeof raw==="object"&&"richText" in raw)raw=cell.text;
       if(raw&&typeof raw==="object"&&"hyperlink" in raw&&column.key==="url")raw=raw.hyperlink;
       if(raw==null||raw==="")continue;
@@ -249,6 +260,12 @@ export {normalize,scalar,normalizedDate,procurementValues,statusAliases};
 export function previewTdsImport(project:Project,source:SheetRow[],layout?:TrackerWorkbookLayout,linkProcurement=true):TdsPreview{
   const preview:TdsPreview={rows:[],issues:[],unchanged:0};
   const items=new Map(project.items.map(row=>[row.id,row]));
+  const unique=new Map<string,SheetRow>();
+  for(const row of source){
+    const key=JSON.stringify([row.id,row.fields,row.cells,row.procurement,row.errors]);
+    if(!unique.has(key))unique.set(key,row);
+  }
+  source=[...unique.values()];
   const occurrences=new Map<string,number>();
   for(const row of source)if(row.id)occurrences.set(row.id,(occurrences.get(row.id)??0)+1);
   const same=(left:unknown,right:unknown)=>normalize(left)===normalize(right);
@@ -285,14 +302,11 @@ export function previewTdsImport(project:Project,source:SheetRow[],layout?:Track
       if(intersection.length!==1){issue("Submittal number matches several rows. Use a Material ID or matching name.");continue;}
       existing=intersection[0];
     }else if(names.length===1){
-      if(ref&&names[0].tdsNo&&!same(ref,names[0].tdsNo)){
-        issue("A material with this name has a different submittal number. Check the reference or supply its Material ID.");continue;
-      }
-      existing=names[0];
+      if(!ref||!names[0].tdsNo||same(ref,names[0].tdsNo))existing=names[0];
     }else if(names.length>1){
       issue("Several Dash rows match this name. Use a Material ID or submittal number.");continue;
     }
-    if(!existing&&name){
+    if(!existing&&name&&!ref){
       const words=(value:string)=>value.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu)??[];
       const sorted=(value:string)=>words(value).sort().join(" ");
       const similar=candidates.find(row=>sorted(String(row.name))===sorted(name));
@@ -315,12 +329,17 @@ export function previewTdsImport(project:Project,source:SheetRow[],layout?:Track
     for(const [key,after] of Object.entries(values)){
       if(existing&&String(existing[key]??"").trim()===after)continue;
       if(existing&&key==="name"&&same(existing.name,after))continue;
+      if(existing&&key==="unit"&&String(existing.unit??"").trim().toLowerCase()===after.toLowerCase())continue;
       const label=importColumns.find(column=>column.key===key)!.label;
 
       if(key==="tdsNo"&&references.has(refKey(rowTrade!,after))&&(!existing||!same(existing.tdsNo,after))){
         issue("Submittal number is already in use for this trade.");continue;
       }
-      changes.push({key,label,before:existing?.[key]==null?null:String(existing[key]),after,manual:!!existing?.manualFields?.[key]});
+      const value=key==="qty"||key==="trackerLeadTimeDays"?Number(after.replace(/,/g,"")):key==="trackerPriority"?after.toUpperCase():after;
+      // Keep nonnumeric quantities in the original workbook columns.
+      if((key==="qty"||key==="trackerLeadTimeDays")&&(!Number.isFinite(value)||Number(value)<0))continue;
+      if(key==="trackerPriority"&&!["A","B","C"].includes(String(value)))continue;
+      changes.push({key,label,before:existing?.[key]==null?null:String(existing[key]),after:value,manual:!!existing?.manualFields?.[key]});
     }
     for(const [key,after] of Object.entries(cells)){
       const before=existing?.workbookCells?.[key];
@@ -336,7 +355,7 @@ export function previewTdsImport(project:Project,source:SheetRow[],layout?:Track
     }
     const addToProcurement=linkProcurement&&!!existing&&!inRegister(existing,"procurement");
     const addToTds=!!existing&&!inRegister(existing,"tds");
-    const key=existing?.id??importMaterialId(project.id,rowTrade!,name);
+    const key=existing?.id??importMaterialId(project.id,rowTrade!,ref||name);
     const proposal={line,id:key,name:existing?.name??name,isNew:!existing,addToTds,addToProcurement,changes};
     const group=proposed.get(key)??[];
     group.push(proposal);
@@ -359,8 +378,7 @@ export function previewTdsImport(project:Project,source:SheetRow[],layout?:Track
     const key=proposalRef(row);
     if(group.length>1||(key&&(referenceCounts.get(key)??0)>1)){
       preview.issues.push({line:row.line,message:"Multiple Excel rows refer to the same material or submittal number."});
-    }else if(row.changes.length||row.addToTds||row.addToProcurement)preview.rows.push(row);
-    else preview.unchanged++;
+    }else preview.rows.push(row);
   }
   return preview;
 }

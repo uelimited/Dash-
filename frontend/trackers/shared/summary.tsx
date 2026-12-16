@@ -43,7 +43,7 @@ export function StatusRing<T>({title,subtitle,statuses,items,statusOf,done,doneL
       <div className="approval-legend">{statuses.map(s=>{const n=count(s.key);return <button key={s.key} className={active===s.key?"chart-filter-active":""} aria-pressed={active===s.key} aria-label={`Filter ${s.label}: ${n}`} onClick={()=>onPick(s.key)}><Dot color={s.color}/><span>{s.label}</span><b>{n}</b><ChevronRight size={12}/></button>;})}</div>
     </div>
     {children}
-    <div className="register-chart-foot"><span><b>{doneCount}</b> {foot}</span><span>{hint}</span></div>
+    <div className="register-chart-foot"><span><b>{doneCount} out of {total}</b> {foot}</span><span>{hint}</span></div>
   </section>;
 }
 
@@ -58,6 +58,7 @@ export function ServiceBars<T>({title,subtitle,services,statuses,items,serviceOf
     <div className="chart-heading"><div><h2>{title}</h2><p>{subtitle}</p></div><span className="trade-total-label">{doneLabel} / total</span></div>
     {legend&&<div className="chart-key">{statuses.map(s=><span key={s.key}><Dot color={s.color}/>{s.label}</span>)}</div>}
     <div className="submission-trades">{services.map(svc=>{const list=items.filter(v=>serviceOf(v)===svc);
+      if(!list.length)return null;
       return <div key={svc} className={`submission-trade ${service===svc?"selected":service?"dimmed":""}`}>
         <button className="submission-trade-name" title={svc} aria-pressed={service===svc} onClick={()=>onService(svc)}>{svc}</button>
         <div className="submission-stack">{statuses.map(s=>{const n=list.filter(v=>statusOf(v)===s.key).length;

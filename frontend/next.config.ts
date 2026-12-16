@@ -1,8 +1,13 @@
 import type { NextConfig } from 'next';
 import path from 'node:path';
 const nextConfig: NextConfig = {
-  distDir: process.env.NODE_ENV === 'production' ? '.next-production' : '.next-ue',
+  ...(process.env.VERCEL === '1' && process.env.DASH_CONTAINER !== '1' ? {} : {
+    distDir: process.env.NODE_ENV === 'production' ? '.next-production' : '.next-ue',
+  }),
   outputFileTracingRoot: path.resolve(__dirname, '..'),
+  async rewrites() {
+    return [{ source: '/dash-api/:path*', destination: '/api/:path*' }];
+  },
   async redirects() {
     return [
       { source: '/site', has: [{ type: 'query', key: 'tab', value: 'stock' }], destination: '/site-stock', permanent: false },

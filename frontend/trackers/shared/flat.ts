@@ -1,3 +1,4 @@
+import type {TrackerWorkbookData} from "@/lib/project";
 // Shared pieces for "flat" trackers (Drawing, WMS …): one row per item, every value in its own column.
 // Used by the frontend sheet and by backend/trackers/flat-repository.ts (validation + DB mapping).
 
@@ -10,7 +11,7 @@ export type FlatField = {
 };
 export type FlatItem = FlatValues & { id: string; projectId: string; position: number; version: number };
 export type FlatProject = { id: string; code: string; name: string };
-export type FlatPayload = { project: FlatProject | null; items: FlatItem[] };
+export type FlatPayload = { project: FlatProject | null; items: FlatItem[]; workbook?: TrackerWorkbookData; serials?: Record<string,string|number> };
 
 export class FlatValidationError extends Error { constructor(message: string, public status = 400) { super(message); } }
 
@@ -30,7 +31,10 @@ export function validateFlat(fields: FlatField[], input: any, noun: string): Fla
       if (v !== null && (!Number.isInteger(Number(v)) || Number(v) < 0 || Number(v) > 65535)) throw new FlatValidationError(`${f.label} must be a whole number.`);
       v = v === null ? null : Number(v);
     } else if (f.kind === "select") {
-      if (v !== null && !f.options!.includes(String(v))) throw new FlatValidationError(`Select a valid ${f.label}.`);
+      if (f.key === "service" || f.key === "discipline") {
+        v = typeof v === "string" ? v.trim() : null;
+        if (!v || v.length > 60 || /[\x00-\x1f\x7f]/.test(v)) throw new FlatValidationError(`Enter a valid ${f.label} of up to 60 characters.`);
+      } else { if (v !== null && !f.options!.includes(String(v))) throw new FlatValidationError(`Select a valid ${f.label}.`); }
     } else {
       v = v === null ? "" : String(v).trim();
       if (v.length > (f.max ?? 4000)) throw new FlatValidationError(`${f.label} is too long.`);

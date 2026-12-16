@@ -49,3 +49,10 @@ BEGIN
   END LOOP;
 END
 $grant_check$;
+
+CREATE TABLE IF NOT EXISTS dash_live.employee_directory (
+  email text PRIMARY KEY CHECK (email = lower(email)),
+  display_name text NOT NULL
+);
+ALTER TABLE dash_live.employee_directory ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON dash_live.employee_directory FROM PUBLIC, anon, authenticated;

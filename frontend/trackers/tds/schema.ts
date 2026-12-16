@@ -40,6 +40,7 @@ export type TdsItem = {
   quantity: string;              // free text: "120", "As per site", "Incl. in MS pipe rates"
   unit: string;
   tenderMakes: string;
+  finalMake: string;
   proposedMakes: string[];       // 1–2 makes chosen from the tender list, or typed under "Others"
   installationPriority: string | null;
   priority: string | null;
@@ -54,6 +55,10 @@ export type TdsPayload = {
   projects: TdsProject[]; project: TdsProject | null; items: TdsItem[];
   /** Final make chosen in the Procurement tracker, per Document No. */
   procurementMakes?: Record<string, string>;
+  procurementStatuses?: Record<string, string>;
+  procurementReplyDates?: Record<string, string | null>;
+  serials?: Record<string,string|number>;
+  workbook?: { columns: {key:string;label:string;group:string}[]; cells: Record<string,Record<string,string|number>> };
 };
 
 // Editable item fields (everything except id/project/position/version).
@@ -70,6 +75,7 @@ export const TDS_FIELDS: TdsField[] = [
   { key: "quantity", label: "Quantity", kind: "text", max: 100 },
   { key: "unit", label: "Unit", kind: "text", max: 30 },
   { key: "tenderMakes", label: "Tender Makes", kind: "longtext", max: 4000 },
+  { key: "finalMake", label: "Final Make", kind: "text", max: 200 },
   { key: "proposedMakes", label: "Proposed Makes", kind: "makes" },
   { key: "installationPriority", label: "Installation Priority", kind: "select", options: FIX_VALUES },
   { key: "priority", label: "Priority", kind: "select", options: PRIORITIES },
@@ -93,12 +99,12 @@ export function tenderMakeOptions(text: string): { label: string; makes: string[
     const line = raw.trim(); if (!line) continue;
     const m = line.match(/^([^:/()]{1,60}):\s*(.*)$/);
     const label = m ? m[1].trim() : "", body = m ? m[2] : line;
-    // Split on "/" outside brackets, so "ABB (Lumina / Classic)" stays one make.
+    // Split on commas and slashes outside brackets, so "ABB (Lumina / Classic)" stays one make.
     const parts: string[] = []; let depth = 0, cur = "";
     for (const ch of body) {
       if (ch === "(" || ch === "[") depth++;
       if (ch === ")" || ch === "]") depth = Math.max(0, depth - 1);
-      if (ch === "/" && depth === 0) { parts.push(cur); cur = ""; } else cur += ch;
+      if ((ch === "," || ch === "/") && depth === 0) { parts.push(cur); cur = ""; } else cur += ch;
     }
     parts.push(cur);
     const makes = parts.map(p => p.trim()).filter(p => p && p !== "—" && !/not in |not named|^reputed|civil item/i.test(p) && !seen.has(p.toLowerCase()));
@@ -151,7 +157,10 @@ export function validateItemInput(input: any): TdsItemInput {
       if (v !== null && (!Number.isInteger(Number(v)) || Number(v) < 0 || Number(v) > 65535)) throw new TdsValidationError(`${f.label} must be a whole number.`);
       v = v === null ? null : Number(v);
     } else if (f.kind === "select") {
-      if (v !== null && !f.options!.includes(String(v))) throw new TdsValidationError(`Select a valid ${f.label}.`);
+      if (f.key === "service") {
+        v = typeof v === "string" ? v.trim() : null;
+        if (!v || v.length > 60 || /[\x00-\x1f\x7f]/.test(v)) throw new TdsValidationError(`Enter a valid ${f.label} of up to 60 characters.`);
+      } else { if (v !== null && !f.options!.includes(String(v))) throw new TdsValidationError(`Select a valid ${f.label}.`); }
     } else {
       v = v === null ? "" : String(v).trim();
       if ((v as string).length > (f.max ?? 4000)) throw new TdsValidationError(`${f.label} is too long.`);
@@ -175,6 +184,6 @@ export function validateItemInput(input: any): TdsItemInput {
 }
 
 export const emptyItem = (): TdsItemInput => ({
-  sNo: null, service: "FPS", description: "", documentNo: "", quantity: "", unit: "", tenderMakes: "", proposedMakes: [],
+  sNo: null, service: "FPS", description: "", documentNo: "", quantity: "", unit: "", tenderMakes: "", proposedMakes: [], finalMake: "",
   installationPriority: null, priority: null, leadTimeDays: null, remarks: "", revisions: [newRevision(0)],
 });

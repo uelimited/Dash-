@@ -4,7 +4,7 @@ import { inRegister } from '../project';
 import { emptyRegisterRow, RowEditError } from '../row-edits';
 import { emptyItem as emptyTds, latestRevision, latestStatus, newRevision, TdsValidationError, validateItemInput as validateTds, type TdsItem } from '@/trackers/tds/schema';
 import { emptyItem as emptyProcurement, expectedDelivery, newLot, ProcValidationError, stageOf, totalDelivered, validateItemInput as validateProcurement, type ProcItem } from '@/trackers/procurement/schema';
-import { DRAWING_FIELDS, DRAWING_SERVICES, emptyDrawing, latestRev, latestStatus as drawingStatus } from '@/trackers/drawing/schema';
+import { DRAWING_FIELDS, emptyDrawing, latestRev, latestStatus as drawingStatus } from '@/trackers/drawing/schema';
 import { FlatValidationError, validateFlat, type FlatValues } from '@/trackers/shared/flat';
 import { WMS_FIELDS, WMS_DISCIPLINES, emptyWms } from '@/trackers/wms/schema';
 
@@ -12,6 +12,7 @@ const kinds = ['tds', 'procurement', 'drawing', 'wms'] as const;
 type Kind = typeof kinds[number];
 const validKind = (value: unknown): value is Kind => kinds.some(kind => kind === value);
 const services: Record<string, string> = { HVAC: 'HVAC', Electrical: 'ELE', Plumbing: 'PHE', Firefighting: 'FPS', BMS: 'FAVA', ELV: 'FAVA' };
+const serviceForTrade = (trade: string) => Object.hasOwn(services, trade) ? services[trade] : undefined;
 const trades: Record<string, string> = { HVAC: 'HVAC', ELE: 'Electrical', PHE: 'Plumbing', FPS: 'Firefighting', FAVA: 'BMS', ELV: 'ELV' };
 const tdsStatuses: Record<string, string> = {
   'Under review': 'Under Review', Approved: 'Approved', 'Approved with comments': 'Approved with Comments',
@@ -45,9 +46,10 @@ function asTds(project: Project, row: Row, position: number): TdsItem {
   latest.replyDate = day(row.reply);
   latest.status = (tdsStatuses[row.tds] ?? null) as TdsItem['revisions'][number]['status'];
   return identity(project, row, position, {
-    ...emptyTds(), ...extra, service: services[row.trade] ?? extra.service ?? 'FPS', documentNo: documentNo(row),
+    ...emptyTds(), ...extra, service: extra.service ?? serviceForTrade(row.trade) ?? row.trade ?? 'FPS', documentNo: documentNo(row),
     description: row.name, quantity: row.qty == null ? extra.quantity ?? '' : String(row.qty),
-    unit: row.unit || '', tenderMakes: extra.tenderMakes ?? row.trackerTenderMakes ?? '', priority: row.trackerPriority ?? extra.priority ?? null,
+    unit: row.unit || '', finalMake: row.make || '', tenderMakes: row.trackerTenderMakes ?? extra.tenderMakes ?? '', priority: row.trackerPriority ?? extra.priority ?? null,
+    installationPriority: row.trackerInstallationPriority ?? extra.installationPriority ?? null,
     leadTimeDays: row.trackerLeadTimeDays ?? extra.leadTimeDays ?? null, remarks: row.tdsNotes ?? extra.remarks ?? '', revisions,
   }) as TdsItem;
 }
@@ -58,9 +60,10 @@ function asProcurement(project: Project, row: Row, position: number): ProcItem {
     deliveredQty: number(row.delivered), deliveryDate: row.stage === 'Delivered' ? day(row.delivery) : null };
   const lots = extra.lots ?? (lot.requiredBy || lot.deliveredQty ? [lot] : []);
   return identity(project, row, position, {
-    ...emptyProcurement(), ...extra, service: services[row.trade] ?? extra.service ?? 'FPS', documentNo: documentNo(row),
+    ...emptyProcurement(), ...extra, service: extra.service ?? serviceForTrade(row.trade) ?? row.trade ?? 'FPS', documentNo: documentNo(row),
     description: row.name, boqQty: row.qty == null ? extra.boqQty ?? '' : String(row.qty), unit: row.unit || '',
-    vendor: row.vendor || '', finalMake: row.make || '', tenderMakes: extra.tenderMakes ?? row.trackerTenderMakes ?? '',
+    vendor: row.vendor || '', finalMake: row.make || '', tenderMakes: row.trackerTenderMakes ?? extra.tenderMakes ?? '',
+    installationPriority: row.trackerInstallationPriority ?? extra.installationPriority ?? null,
     priority: row.trackerPriority ?? extra.priority ?? null, leadTimeDays: row.trackerLeadTimeDays ?? extra.leadTimeDays ?? null,
     rfqStatus: extra.rfqStatus ?? (['RFQ sent', 'In negotiation', 'Make final', 'LOI sent', 'PO sent', 'Delivered'].includes(row.stage) ? 'Done' : null),
     rfqTargetDate: day(row.rfqTarget), poTargetDate: day(row.poTarget), poDate: day(row.orderDate),
@@ -74,14 +77,14 @@ function valuesFor(project: Project, row: Row, position: number, kind: Kind) {
   if (kind === 'tds') return asTds(project, row, position);
   if (kind === 'procurement') return asProcurement(project, row, position);
   if (kind === 'wms') {
-    const { id: _id, ...values } = row;
+    const { id: _id, workbookCells: _cells, changeHistory: _history, ...values } = row;
     return identity(project, row, position, { ...emptyWms(), ...values }) as Record<string, unknown> & { id: string; version: number };
   }
   const extra = row.trackerDrawing ?? {};
-  const service = services[row.trade] ?? extra.service;
+  const service = extra.service ?? serviceForTrade(row.trade) ?? row.trade;
   const latest = latestRev(extra) ?? 0;
   return identity(project, row, position, {
-    ...emptyDrawing(), ...extra, service: (DRAWING_SERVICES as readonly string[]).includes(service) ? service : 'MEP (Coordinated)',
+    ...emptyDrawing(), ...extra, service: service || 'MEP (Coordinated)',
     title: row.name, ourDrawingNo: row.drawingNo || '', targetSubmission: day(row.due), remarks: row.notes || '',
     [`r${latest}Submitted`]: day(row.submitted),
     [`r${latest}Status`]: row.status === 'Revise & resubmit' ? 'Review & Resubmit' :
@@ -90,13 +93,13 @@ function valuesFor(project: Project, row: Row, position: number, kind: Kind) {
 }
 
 function applyValues(project: Project, row: Row, kind: Kind, raw: unknown) {
-  if (kind === 'wms') return { id: row.id, ...validateFlat(WMS_FIELDS, raw, 'method statement') };
+  if (kind === 'wms') return { ...row, ...validateFlat(WMS_FIELDS, raw, 'method statement') };
   const tradeFor = (service: string) => {
     const represented = kind === 'drawing'
-      ? services[row.trade] ?? row.trackerDrawing?.service ?? 'MEP (Coordinated)'
-      : services[row.trade] ?? (kind === 'tds' ? row.trackerTds?.service : row.trackerProcurement?.service) ?? 'FPS';
+      ? row.trackerDrawing?.service ?? serviceForTrade(row.trade) ?? 'MEP (Coordinated)'
+      : (kind === 'tds' ? row.trackerTds?.service : row.trackerProcurement?.service) ?? serviceForTrade(row.trade) ?? 'FPS';
     if (row.name && represented === service) return row.trade;
-    const trade = trades[service] ?? service;
+    const trade = Object.hasOwn(trades, service) ? trades[service] : service;
     if (!project.trades.includes(trade)) project.trades = [...project.trades, trade];
     return trade;
   };
@@ -113,12 +116,12 @@ function applyValues(project: Project, row: Row, kind: Kind, raw: unknown) {
   const material = {
     ...row, name: input.description, trade: tradeFor(input.service), unit: input.unit, qty: number(quantity),
     trackerDocumentNo: input.documentNo, tdsNo: input.documentNo, trackerTenderMakes: input.tenderMakes,
-    trackerPriority: input.priority, trackerLeadTimeDays: input.leadTimeDays,
+    trackerPriority: input.priority, trackerLeadTimeDays: input.leadTimeDays, trackerInstallationPriority: input.installationPriority,
     ...(input.installationPriority ? { group: input.installationPriority.replace(/ Fix$/, ' fix') } : {}),
   };
   if ('revisions' in input) {
     const revision = latestRevision(input);
-    return { ...material, trackerTds: input, tdsNotes: input.remarks, revision: `R${revision?.revision ?? 0}`,
+    return { ...material, trackerTds: input, make: typeof (raw as {finalMake?: unknown})?.finalMake === 'string' ? input.finalMake : row.make ?? '', tdsNotes: input.remarks, revision: `R${revision?.revision ?? 0}`,
       tds: revision?.status === (tdsStatuses[row.tds] ?? null) && row.tds ? row.tds : revision?.status ? canonicalTds[revision.status] : revision?.submissionDate ? 'Under review' : 'Not started',
       submissionDue: revision?.targetDate ?? '', submitted: revision?.submissionDate ?? '', reply: revision?.replyDate ?? '' };
   }
@@ -148,13 +151,31 @@ export function shivamTracker(workspace: Workspace, kind: unknown, projectId: st
   const view = (row: Row) => valuesFor(project, row, records.indexOf(row), kind);
   const summary = { id: project.id, code: project.code, name: project.name };
   if (method === 'GET') {
-    const items = records.filter(relevant).map(view);
+    const section = kind === 'drawing' ? 'design' : kind;
+    const orderKey = `order:${section}`;
+    const serialKey = `serial:${section}`;
+    const ordered = records.filter(relevant).sort((a,b)=>
+      (a.workbookCells?.[orderKey] ?? Number.MAX_SAFE_INTEGER) - (b.workbookCells?.[orderKey] ?? Number.MAX_SAFE_INTEGER));
+    const items = ordered.map(view);
+    const serials = Object.fromEntries(ordered.flatMap(row=>
+      row.workbookCells?.[serialKey] == null ? [] : [[row.id,row.workbookCells[serialKey]]]));
     const tds = kind === 'procurement' ? Object.fromEntries(records.filter(row => inRegister(row, 'tds')).map((row, i) => {
       const entry = asTds(project, row, i);
       return [entry.documentNo, { status: latestStatus(entry), makes: entry.proposedMakes, priority: entry.priority }];
     })) : undefined;
     const procurementMakes = kind === 'tds' ? Object.fromEntries(records.filter(row=>row.make).map(row=>[documentNo(row),row.make])) : undefined;
-    return { response: { project: summary, projects: [summary], items, tds, procurementMakes } };
+    const procurementStatuses = kind === 'tds' ? Object.fromEntries(records.filter(row => inRegister(row, 'procurement')).map(row => [
+      documentNo(row).trim().toLowerCase(), row.stage && !['Not started','Not Started','Not recorded'].includes(row.stage) ? row.stage : 'Pending',
+    ])) : undefined;
+    const procurementReplyDates = kind === 'tds' ? Object.fromEntries(records.filter(row => inRegister(row, 'procurement')).map(row => [
+      documentNo(row).trim().toLowerCase(), day(row.trackerProcurement?.poReplyDate),
+    ])) : undefined;
+    const layout = {tds:project.trackerWorkbook,procurement:project.procurementWorkbook,drawing:project.drawingWorkbook,wms:project.wmsWorkbook}[kind];
+    const workbook = layout ? {
+      columns: layout.columns,
+      cells: Object.fromEntries(records.filter(relevant).flatMap(row=>row.workbookCells ? [[row.id,row.workbookCells]] : [])),
+    } : undefined;
+    return { response: { project: summary, projects: [summary], items, tds, procurementMakes, procurementStatuses, procurementReplyDates, workbook, serials } };
   }
   const confirmRow = (change: any) => {
     const index = records.findIndex(row => relevant(row) && row.id === change?.id);

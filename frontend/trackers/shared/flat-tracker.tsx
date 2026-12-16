@@ -1,10 +1,13 @@
 "use client";
+import ServicePicker from "./service-picker";
+import TrackerExcel from "./tracker-excel";
+import { validateFlat } from "./flat";
 // Sheet page for flat trackers (Drawing, WMS …). Same look and behaviour as the TDS / Procurement sheets:
 // summary chips, filters, grouped columns, click-anywhere cell editing, Save bar and an add / edit drawer.
 import {useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from "react";
 import {X,Trash2,Pencil,ChevronDown} from "lucide-react";
 import {type FlatField,type FlatItem,type FlatPayload,type FlatValues} from "./flat";
-import {today,fmtDate,same,request,MoreContext,Clamp,Stat,Pick,Popover,Confirm,DateCellButton,Blank,MenuPopover,ValuePopover,SheetToolbar,SheetActions,SheetHeading,SheetColumnLinks,useSheetPage,useUndo,useFullScreen,dateMax,draftStep,savedStep} from "./sheet-ui";
+import {today,fmtDate,same,request,MoreContext,Clamp,Stat,Pick,Popover,Confirm,DateCellButton,Blank,MenuPopover,ValuePopover,SheetToolbar,SheetActions,SheetHeading,SheetColumnLinks,useUndo,useFullScreen,dateMax,draftStep,savedStep} from "./sheet-ui";
 import {StatusRing,ServiceBars,type ChartStatus} from "./summary";
 import "./sheet.css";
 import "../procurement/procurement-tracker.css";
@@ -20,6 +23,7 @@ export type FlatConfig={
   api:string; noun:string; heading:string; addLabel:string;
   emptyTitle:string;
   fields:FlatField[]; blank:()=>FlatValues;
+  groupByService?:boolean;
   lead:{service:string;title:string;serviceLabel:string;titleLabel:string};
   columns:FlatColumn[]; stats:FlatStat[]; picks:FlatPick[];
   search:(v:FlatValues)=>string; searchHint:string;
@@ -31,13 +35,13 @@ export type FlatConfig={
   hidden?:string[];
   /** Summary charts above the sheet. The pick named statusPick is replaced by the chart's status filter. */
   chart:{statusTitle:string;serviceTitle:string;statuses:ChartStatus[];statusOf:(v:FlatValues)=>string;
-    done:(v:FlatValues)=>boolean;doneLabel:string;doneFoot:string;statusPick?:string};
+    done:(v:FlatValues)=>boolean;doneLabel:string;doneFoot:string;statusPick?:string;hideEmptyServices?:boolean};
 };
 
 type Pop={key:string;itemId:string;anchor:DOMRect};
 const ALL_DONE="__done";
 const plural=(label:string)=>{const w=label.toLowerCase();return w.endsWith("y")?w.slice(0,-1)+"ies":w.endsWith("s")?w:w+"s";};
-type Row={item:FlatItem;v:FlatValues;n:number};
+type Row={item:FlatItem;v:FlatValues;n:string|number};
 const toInput=(fields:FlatField[],i:FlatItem):FlatValues=>Object.fromEntries(fields.map(f=>[f.key,i[f.key]]));
 
 export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig;projectId:string;onBack?:()=>void}){
@@ -104,24 +108,31 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
   },[data]);
 
   const items=data?.items??[];
+  const serviceOptions=[...new Set([...(servicePick?.options??[]),...items.map(item=>String(item[config.lead.service]??"")).filter(Boolean)])];
   itemsRef.current=items;
   const asOf=today();
   // S. No. is the row's place in the sheet, so it always runs 1, 2, 3 … with no gaps after a delete.
-  const rows=useMemo<Row[]>(()=>items.map((item,i)=>({item,v:drafts[item.id]??toInput(fields,item),n:i+1})),[items,drafts,fields]);
+  const rows=useMemo<Row[]>(()=>{
+    const ordered=items.map(item=>({item,v:drafts[item.id]??toInput(fields,item)}));
+    if(config.groupByService&&!Object.keys(data?.serials??{}).length){
+      const service=config.lead.service;
+      ordered.sort((a,b)=>String(a.v[service]??"").localeCompare(String(b.v[service]??"")));
+    }
+    return ordered.map((row,index)=>({...row,n:data?.serials?.[row.item.id]??index+1}));
+  },[items,drafts,fields,config.groupByService,config.lead.service,data?.serials]);
   const statList=config.stats.filter((s):s is Exclude<FlatStat,"gap">=>s!=="gap");
   const activeStat=statList.find(s=>s.label===stat);
-  // skip: filters left out so the charts show every status (and, for the service bars, every service) in scope.
-  const matches=(v:FlatValues,skip:{service?:boolean;status?:boolean}={})=>{
+  const matches=(v:FlatValues)=>{
     const q=search.trim().toLowerCase();
-    return config.picks.every(p=>(skip.service&&p===servicePick)||!picks[p.label]||p.match(v,picks[p.label]))
-      &&(skip.status||!status||(status===ALL_DONE?chart.done(v):chart.statusOf(v)===status))
+    return config.picks.every(p=>!picks[p.label]||p.match(v,picks[p.label]))
+      &&(!status||(status===ALL_DONE?chart.done(v):chart.statusOf(v)===status))
       &&(!activeStat||activeStat.match(v,asOf))
       &&(!q||config.search(v).toLowerCase().includes(q));
   };
   const shown=rows.filter(({v})=>matches(v));
-  const sheetPage=useSheetPage(shown,JSON.stringify([search,picks,status]));
-  const scope=rows.map(r=>r.v).filter(v=>matches(v,{status:true}));
-  const acrossServices=rows.map(r=>r.v).filter(v=>matches(v,{service:true,status:true}));
+  const scope=shown.map(row=>row.v);
+  const servicesInScope=new Set(scope.map(v=>String(v[config.lead.service]??"")));
+
   const service=servicePick?picks[servicePick.label]??"":"";
   const setService=(v:string)=>servicePick&&setPicks(x=>({...x,[servicePick.label]:v}));
   const flip=(key:string)=>setStatus(s=>s===key?"":key);
@@ -129,11 +140,17 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
   const clear=()=>{setSearch("");setPicks({});setStat("");setStatus("");};
 
   function mutate(item:FlatItem,change:(v:FlatValues)=>FlatValues){
-    undo.push(draftStep(setDrafts,item.id,drafts[item.id]));
-    setDrafts(d=>{
-      const original=toInput(fields,item),next=change({...(d[item.id]??original)}),copy={...d};
-      if(same(next,original))delete copy[item.id];else copy[item.id]=next;
-      return copy;
+    const original=toInput(fields,item);
+    const before=drafts[item.id];
+    const previous=before??original;
+    const next=change(structuredClone(previous));
+    if(same(next,previous))return;
+    undo.push(draftStep(setDrafts,item.id,before,original,saveCtx));
+    setDrafts(current=>{
+      const updated={...current};
+      if(same(next,original))delete updated[item.id];
+      else updated[item.id]=next;
+      return updated;
     });
   }
   const setValue=(item:FlatItem,key:string,value:unknown)=>mutate(item,v=>({...v,[key]:value as FlatValues[string]}));
@@ -151,10 +168,9 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
     setSaving(true);setError("");
     try{
       const changes=Object.entries(drafts).map(([id,item])=>({id,version:items.find(i=>i.id===id)!.version,item}));
-      const before=changes.map(c=>({id:c.id,item:toInput(fields,items.find(i=>i.id===c.id)!)}));
       const result=await send("PUT",{changes});
       upsert(result.items);setDrafts({});setMessage(`${result.items.length} ${result.items.length===1?"row":"rows"} saved`);
-      undo.push(savedStep(saveCtx,"last save",before));
+      undo.commit(changes.map(change=>change.id),true);
     }catch(e:any){setError(e.message);}finally{setSaving(false);}
   }
   const actions=data&&<SheetActions addLabel={config.addLabel}
@@ -188,7 +204,7 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
     }
     const f=fieldOf(c.key!),value=r.v[f.key];
     const empty=value===null||value===""||value===false;
-    const display=c.show?c.show(r.v):f.kind==="date"?fmtDate(value as string|null):f.kind==="longtext"?<span className="tdt-pre tdt-lines">{String(value??"")}</span>:String(value??"");
+    const display=c.show?c.show(r.v):f.kind==="date"?(fmtDate(value as string|null)||"—"):f.kind==="longtext"?<span className="tdt-pre tdt-lines">{String(value??"")}</span>:String(value??"");
     const cls=`${c.cls??""} tdt-edit${isDirty(r,f.key)?" tdt-dirty":""}`;
     // The item's own details (first column group: drawing / method statement) are changed only from the Edit drawer.
     if(!canEdit||f.group===fields[0].group)return <td key={id} className={c.cls??""}>{empty&&f.kind!=="bool"?<span className="tdt-zero">—</span>:f.kind==="longtext"?<Clamp title={f.label}><span className="tdt-pre">{String(value)}</span></Clamp>:display}</td>;
@@ -212,16 +228,16 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
     <div className="register-dashboard">
       <div className="register-scope">
         <div className="register-scope-options">
-          {config.picks.filter(p=>p.label!==chart.statusPick).map(p=><label key={p.label}><span>{p.label}</span><select aria-label={`${p.label} filter`} value={picks[p.label]??""} onChange={e=>setPicks(x=>({...x,[p.label]:e.target.value}))}><option value="">All {plural(p.label)}</option>{p.options.map(o=><option key={o}>{o}</option>)}</select></label>)}
+          {config.picks.filter(p=>p.label!==chart.statusPick).map(p=><label key={p.label}><span>{p.label}</span><select aria-label={`${p.label} filter`} value={picks[p.label]??""} onChange={e=>setPicks(x=>({...x,[p.label]:e.target.value}))}><option value="">All {plural(p.label)}</option>{(p===servicePick?serviceOptions:p.options).map(o=><option key={o}>{o}</option>)}</select></label>)}
           <label><span>Status</span><select aria-label="Status filter" value={status} onChange={e=>setStatus(e.target.value)}><option value="">All statuses</option>{chart.statuses.map(x=><option key={x.key} value={x.key}>{x.label}</option>)}<option value={ALL_DONE}>All {chart.doneLabel}</option></select></label>
           {filtered&&<button className="clear-filters" onClick={clear}>Clear all filters</button>}
         </div>
       </div>
 
       <div className="register-charts">
-        <StatusRing title={chart.statusTitle} subtitle={`${scope.length} ${config.noun}s · ${service||"all"}`} statuses={chart.statuses} items={scope} statusOf={chart.statusOf}
+        <StatusRing title={chart.statusTitle} subtitle={`${rows.length} ${config.noun}s · all services`} statuses={chart.statuses} items={rows.map(row=>row.v)} statusOf={chart.statusOf}
           done={chart.done} doneLabel={chart.doneLabel} active={status} onPick={flip} onAll={()=>setStatus("")} allKey={ALL_DONE} foot={chart.doneFoot}/>
-        {servicePick&&<ServiceBars title={chart.serviceTitle} subtitle={`Across all · select a status segment`} services={servicePick.options} statuses={chart.statuses} items={acrossServices}
+        {servicePick&&<ServiceBars title={chart.serviceTitle} subtitle={`Filtered items · select a status segment`} services={chart.hideEmptyServices?serviceOptions.filter(value=>servicesInScope.has(value)):serviceOptions} statuses={chart.statuses} items={scope}
           serviceOf={v=>String(v[config.lead.service]??"")} statusOf={chart.statusOf} done={chart.done} doneLabel={chart.doneLabel.replace(/^./,c=>c.toUpperCase())} service={service}
           onService={v=>setService(service===v?"":v)} onSegment={(svc,st)=>{setService(svc);setStatus(st);}} onAll={()=>{setService("");setStatus("");}} foot="Bars follow the other filters and search"/>}
       </div>
@@ -230,7 +246,6 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
         <SheetHeading title={`All ${config.noun}s`} rowLabel={`${config.noun}s`} shown={shown.length} total={items.length}
           filtered={filtered} search={search} onSearch={setSearch} placeholder={config.searchHint} actions={actions}/>
         <SheetColumnLinks groups={groups} onJump={jumpTo}/>
-        {sheetPage.navigation}
         <div className="tdt-sheet-wrap" ref={sheet}>
           <table className="tdt-sheet prt-sheet">
             <thead>
@@ -244,7 +259,7 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
               </tr>
             </thead>
             <tbody>
-              {sheetPage.visible.map(r=>{
+              {shown.map(r=>{
                 const late=config.late?.(r.v,asOf);
                 const svc=leadField(config.lead.service),title=leadField(config.lead.title);
                 return <tr key={r.item.id} className={`${late?"tdt-late":""}${drafts[r.item.id]?" tdt-row-dirty":""}`}>
@@ -259,6 +274,12 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
           </table>
           {!shown.length&&<div className="tdt-none">{items.length ? "No items match these filters." : config.emptyTitle}</div>}
         </div>
+        <TrackerExcel name={data.project?.code + " - " + config.heading} columns={fields.filter(f=>!config.hidden?.includes(f.key))} rows={items}
+          importer={canEdit&&config.api.endsWith("/trackers/wms") ? {
+            parse: row=>validateFlat(fields,row,"method statement"),
+            save: async item=>{await send("POST",{projectId,item});},
+            refresh: load,
+          } : undefined}/>
       </section>
     </div>
 
@@ -284,15 +305,18 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
 
     {more&&<Popover anchor={more.anchor} width={400} title={more.title} onClose={()=>setMore(null)}><div className="tdt-more-body">{more.body}</div></Popover>}
 
-    {editing&&data.project&&<Editor config={config} projectId={data.project.id} editing={editing} canEdit={canEdit} asOf={asOf} send={send} onClose={()=>setEditing(null)}
+    {editing&&data.project&&<Editor serviceOptions={serviceOptions} config={config} projectId={data.project.id} editing={editing} canEdit={canEdit} asOf={asOf} send={send} onClose={()=>setEditing(null)}
       onDelete={editing.item?()=>{const item=editing.item!;setEditing(null);setDeleting(item);}:undefined}
       onSaved={(item,msg)=>{
-        if(editing.item)undo.push(savedStep(saveCtx,`edit of ${config.docOf(toInput(fields,item))}`,[{id:item.id,item:toInput(fields,editing.item)}]));
+        if(editing.item){
+          undo.commit([item.id]);
+          undo.push(savedStep(saveCtx,`edit of ${config.docOf(toInput(fields,item))}`,item.id,editing.input));
+        }
         upsert([item]);setDrafts(d=>{const c={...d};delete c[item.id];return c;});setEditing(null);setMessage(msg);}}/>}
   </div></MoreContext.Provider>;
 }
 
-function Editor({config,projectId,editing,canEdit,asOf,send,onClose,onSaved,onDelete}:{onDelete?:()=>void;config:FlatConfig;projectId:string;editing:{item:FlatItem|null;input:FlatValues};canEdit:boolean;asOf:string;send:(m:string,b:unknown)=>Promise<any>;onClose:()=>void;onSaved:(item:FlatItem,msg:string)=>void}){
+function Editor({serviceOptions,config,projectId,editing,canEdit,asOf,send,onClose,onSaved,onDelete}:{serviceOptions:readonly string[];onDelete?:()=>void;config:FlatConfig;projectId:string;editing:{item:FlatItem|null;input:FlatValues};canEdit:boolean;asOf:string;send:(m:string,b:unknown)=>Promise<any>;onClose:()=>void;onSaved:(item:FlatItem,msg:string)=>void}){
   const [form,setForm]=useState<FlatValues>({...editing.input});
   const [busy,setBusy]=useState(false),[error,setError]=useState("");
   const isNew=!editing.item,readOnly=!canEdit;
@@ -326,7 +350,7 @@ function Editor({config,projectId,editing,canEdit,asOf,send,onClose,onSaved,onDe
                 const wide=f.kind==="longtext"||f.key===config.lead.title;
                 if(f.kind==="bool")return <label key={f.key} className="tdt-check"><input type="checkbox" checked={!!v} onChange={e=>set(f.key,e.target.checked)}/><span>{f.label}</span></label>;
                 return <label key={f.key} className={wide?"wide":""}><span>{f.label}{f.required&&" *"}</span>
-                  {f.kind==="select"?<select value={v??""} onChange={e=>set(f.key,e.target.value||null)}>{!f.required&&<option value="">—</option>}{f.options!.map(o=><option key={o}>{o}</option>)}</select>
+                  {f.key===config.lead.service?<ServicePicker value={String(v??"")} options={serviceOptions} label={config.lead.serviceLabel} onChange={value=>set(f.key,value)}/>:f.kind==="select"?<select value={v??""} onChange={e=>set(f.key,e.target.value||null)}>{!f.required&&<option value="">—</option>}{f.options!.map(o=><option key={o}>{o}</option>)}</select>
                   :f.kind==="longtext"?<textarea rows={3} value={v??""} maxLength={f.max} onChange={e=>set(f.key,e.target.value)}/>
                   :f.kind==="date"?<input type="date" value={v??""} max={dateMax(f.label)} onChange={e=>set(f.key,e.target.value||null)}/>
                   :f.kind==="int"?<input type="number" min={0} step={1} value={v??""} onChange={e=>set(f.key,e.target.value===""?null:Number(e.target.value))}/>

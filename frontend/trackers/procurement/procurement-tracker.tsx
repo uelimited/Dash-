@@ -1,20 +1,24 @@
 "use client";
+import ServicePicker from "../shared/service-picker";
+import TrackerExcel from "../shared/tracker-excel";
+import { PROC_FIELDS as EXPORT_FIELDS } from "./schema";
 import type {overviewTrackerScope} from "@/lib/tracker";
 import {useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from "react";
 import {Plus,X,Trash2,Pencil,Check,Truck,ChevronDown,ChevronRight,Link2} from "lucide-react";
+import {FinalMakePicker} from "../shared/final-make-picker";
 import {tenderMakeOptions} from "../tds/schema";
 import {fixChoices} from "../tds/schema";
 import {PROC_FIELDS,PROC_SECTIONS,PROC_SERVICES,FIXES,STAGES,MAX_LOTS,MILESTONES,fieldOf,lotLabel,newLot,emptyItem,countItems,
   orderBasis,totalDelivered,balanceQty,deliveryPct,expectedDelivery,stageOf,poOverdue,lotOverdue,deliveryOverdue,
   type ProcItem,type ProcItemInput,type ProcPayload,type ProcFieldKey,type ProcLot,type Stage,type TdsLink} from "./schema";
-import {today,fmtDate,same,request,MoreContext,Clamp,Stat,Pick,Popover,Confirm,DateCellButton,Blank,ValuePopover,SheetToolbar,SheetActions,SheetHeading,SheetColumnLinks,useSheetPage,useUndo,useFullScreen,dateMax,draftStep,savedStep} from "../shared/sheet-ui";
+import {today,fmtDate,same,request,MoreContext,Clamp,Stat,Pick,Popover,Confirm,DateCellButton,Blank,ValuePopover,SheetToolbar,SheetActions,SheetHeading,SheetColumnLinks,useUndo,useFullScreen,dateMax,draftStep,savedStep} from "../shared/sheet-ui";
 import {StatusRing,ServiceBars,type ChartStatus} from "../shared/summary";
 import {colors,tdsColors} from "@/lib/chart-palette";
 import "../shared/sheet.css";
 import "./procurement-tracker.css";
 
 const send=(projectId:string,method:string,body:unknown)=>request(`${API}?project=${encodeURIComponent(projectId)}`,method,body);
-const API="/api/trackers/procurement";
+const API="/dash-api/trackers/procurement";
 const toInput=(i:ProcItem):ProcItemInput=>{const {id:_i,projectId:_p,position:_o,version:_v,...rest}=i;return structuredClone(rest);};
 const qtyFmt=new Intl.NumberFormat("en-IN",{maximumFractionDigits:3});
 const moneyFmt=new Intl.NumberFormat("en-IN",{maximumFractionDigits:0});
@@ -44,7 +48,7 @@ const stageMatch=(v:ProcItemInput,stage:string)=>stage===ORDERED?isOrdered(v)
   :stage.startsWith("m:")?!!PROGRESS.find(p=>p.key===stage)?.done(v):stageOf(v)===stage;
 /** Column groups that fold into one summary column; click the group header to open them. */
 const FOLDING=["RFQ","Comparison","PO / LOI","Site indent","Manufacturing","Delivery"];
-const FOLD_HINT:Record<string,string>={"RFQ":"Date · status · target","Comparison":"Date · status · target","PO / LOI":"Type · no. · date · value","Site indent":"No. · date · qty","Manufacturing":"Clearance · expected","Delivery":"Lots · delivered"};
+const FOLD_HINT:Record<string,string>={"RFQ":"Date · status","Comparison":"Date · status","PO / LOI":"Type · no. · date · value","Site indent":"No. · date · qty","Manufacturing":"Clearance · expected","Delivery":"Lots · delivered"};
 /** Service and first fix sent by a click on the project Overview (?trade=FPS&workStage=First fix). */
 function filtersFromLink():Filters{
   if(typeof window==="undefined")return noFilters;
@@ -59,7 +63,7 @@ const noFilters:Filters={search:"",service:"",stage:"",fix:"",poLate:false,deliv
 type PopKind=ProcFieldKey|"lots"|"finalMake";
 type Pop={kind:PopKind;itemId:string;anchor:DOMRect};
 type Mutate=(change:(v:ProcItemInput)=>ProcItemInput)=>void;
-type Row={item:ProcItem;v:ProcItemInput;n:number};
+type Row={item:ProcItem;v:ProcItemInput;n:string|number};
 
 const setLot=(v:ProcItemInput,n:number,patch:Partial<ProcLot>):ProcItemInput=>({...v,lots:v.lots.map(l=>l.lot===n?{...l,...patch}:l)});
 const addLot=(v:ProcItemInput):ProcItemInput=>{const next=Math.max(0,...v.lots.map(l=>l.lot))+1;return next>MAX_LOTS?v:{...v,lots:[...v.lots,newLot(next)]};};
@@ -134,17 +138,17 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
   },[data]);
 
   const items=data?.items??[];
+  const serviceOptions=[...new Set([...PROC_SERVICES,...items.map(item=>item.service)])];
   itemsRef.current=items;
   const tds=data?.tds??{};
   // S. No. is the row's place in the sheet, so it always runs 1, 2, 3 … and closes up after a delete.
-  const rows=useMemo<Row[]>(()=>items.map((item,i)=>({item,v:drafts[item.id]??toInput(item),n:i+1})),[items,drafts]);
+  const rows=useMemo<Row[]>(()=>items.map((item,i)=>({item,v:drafts[item.id]??toInput(item),n:data?.serials?.[item.id]??i+1})),[items,drafts,data?.serials]);
   const asOf=today();
   const counts=useMemo(()=>countItems(rows.map(r=>r.v),asOf),[rows,asOf]);
-  // skip: filters left out so the charts show every stage (and, for the service bars, every service) in scope.
-  const matches=(v:ProcItemInput,skip:{service?:boolean;stage?:boolean}={})=>{
+  const matches=(v:ProcItemInput)=>{
     const q=filters.search.trim().toLowerCase();
-    return (skip.service||!filters.service||v.service===filters.service)
-      &&(skip.stage||!filters.stage||stageMatch(v,filters.stage))
+    return (!filters.service||v.service===filters.service)
+      &&(!filters.stage||stageMatch(v,filters.stage))
       &&(!filters.fix||v.installationPriority===filters.fix)
       &&(!filters.poLate||poOverdue(v,asOf))
       &&(!filters.deliveryLate||deliveryOverdue(v,asOf))
@@ -152,18 +156,26 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
   };
   const scopedRows=activeOverviewScope ? rows.filter(row=>activeOverviewScope.ids.has(row.item.id)) : rows;
   const shown=scopedRows.filter(({v})=>matches(v));
-  const sheetPage=useSheetPage(shown,JSON.stringify([filters,overviewFilterCleared]));
-  const scope=scopedRows.map(r=>r.v).filter(v=>matches(v,{stage:true}));
-  const acrossServices=scopedRows.map(r=>r.v).filter(v=>matches(v,{service:true,stage:true}));
+  const scope=shown.map(row=>row.v);
+  const ringItems=rows.map(row=>row.v);
   const filtered=!!activeOverviewScope||!same(filters,noFilters);
   const toggle=<K extends keyof Filters>(key:K,value:Filters[K])=>setFilters(f=>({...f,[key]:f[key]===value?noFilters[key]:value}));
 
   function mutate(item:ProcItem):Mutate{
-    return change=>{undo.push(draftStep(setDrafts,item.id,drafts[item.id]));setDrafts(d=>{
-      const original=toInput(item),next=change(structuredClone(d[item.id]??original)),copy={...d};
-      if(same(next,original))delete copy[item.id];else copy[item.id]=next;
-      return copy;
-    });};
+    return change=>{
+      const original=toInput(item);
+      const before=drafts[item.id];
+      const previous=before??original;
+      const next=change(structuredClone(previous));
+      if(same(next,previous))return;
+      undo.push(draftStep(setDrafts,item.id,before,original,saveCtx));
+      setDrafts(current=>{
+        const updated={...current};
+        if(same(next,original))delete updated[item.id];
+        else updated[item.id]=next;
+        return updated;
+      });
+    };
   }
   function upsert(list:ProcItem[]){
     setData(d=>d&&({...d,items:list.reduce((acc,item)=>acc.some(x=>x.id===item.id)?acc.map(x=>x.id===item.id?item:x):[...acc,item],d.items)}));
@@ -179,10 +191,9 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
     setSaving(true);setError("");
     try{
       const changes=Object.entries(drafts).map(([id,item])=>({id,version:items.find(i=>i.id===id)!.version,item}));
-      const before=changes.map(c=>({id:c.id,item:toInput(items.find(i=>i.id===c.id)!)}));
       const result=await send(projectId,"PUT",{changes});
       upsert(result.items);setDrafts({});setMessage(`${result.items.length} ${result.items.length===1?"row":"rows"} saved`);
-      undo.push(savedStep(saveCtx,"last save",before));
+      undo.commit(changes.map(change=>change.id),true);
     }catch(e:any){setError(e.message);}finally{setSaving(false);}
   }
   const actions=data&&<SheetActions addLabel="Add item"
@@ -204,7 +215,7 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
     const f=fieldOf(key),value=r.v[key],empty=value===null||value===""||display===""||display===null||display===undefined;
     const tdCls=`${cls} tdt-edit${dirtyCls(r,x=>x[key])}`;
     if(!canEdit)return <td key={key} className={tdCls}>{empty?none:display}</td>;
-    const body=empty?<Blank/>:<span>{display}</span>;
+    const body=empty?(f.kind==="date"?none:<Blank/>):<span>{display}</span>;
     if(f.kind==="date")return <td key={key} className={`${tdCls} tdt-fill`}><DateCellButton value={value as string|null} max={dateMax(f.label)} label={`Set ${f.label} for ${r.v.documentNo}`} onPick={d=>mutate(r.item)(v=>({...v,[key]:d}))}>{body}</DateCellButton></td>;
     return <td key={key} className={`${tdCls} tdt-fill`}><button className="tdt-cellbtn" {...trigger(key,r.item,`Edit ${f.label} for ${r.v.documentNo}`)}>
       {body}{f.kind==="select"?<ChevronDown size={13} className="tdt-cell-hint"/>:<Pencil size={12} className="tdt-cell-hint"/>}</button></td>;
@@ -224,8 +235,7 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
     {group:"Material",label:"Unit",cls:"prt-c-unit",cell:r=>fixed("unit",r.v.unit,"prt-c-unit")},
     {group:"Material",label:"Tender Makes",cls:"tdt-c-makes",cell:r=>fixed("makes",r.v.tenderMakes&&<Clamp title="Tender makes" lines={2}><span className="tdt-pre">{r.v.tenderMakes}</span></Clamp>,"tdt-c-makes")},
     {group:"Material",label:"Final Make",cls:"prt-c-make",cell:r=>{
-      const link=tds[r.v.documentNo],tdsMakes=link?.makes.filter(m=>m.toLowerCase()!==r.v.finalMake.toLowerCase())??[],
-        display=r.v.finalMake?<>{<span className="prt-make">{r.v.finalMake}</span>}{tdsMakes.length>0&&<span className="tdt-linkmake" title="Proposed makes in the TDS tracker">TDS: <b>{tdsMakes.join(" / ")}</b></span>}</>:link?.makes.length?<span className="tdt-add" title="Proposed in TDS">TDS: {link.makes.join(" / ")}</span>:canEdit?<span className="tdt-add">Select make</span>:none;
+      const display=r.v.finalMake?<span className="prt-make">{r.v.finalMake}</span>:canEdit?<span className="tdt-add">Select make</span>:none;
       return <td key="fm" className={`prt-c-make tdt-edit${dirtyCls(r,x=>x.finalMake)}${canEdit?" tdt-fill":""}`}>{canEdit?<button className="tdt-cellbtn" {...trigger("finalMake",r.item,`Choose final make for ${r.v.documentNo}`)}><span>{display}</span><ChevronDown size={13} className="tdt-cell-hint"/></button>:display}</td>;
     }},
     {group:"Material",label:"Vendor / Supplier",cls:"prt-c-vendor",cell:r=>field(r,"vendor",r.v.vendor,"prt-c-vendor")},
@@ -236,14 +246,12 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
     {group:"RFQ",label:"RFQ Date",cls:"prt-c-date",cell:r=>field(r,"rfqDate",fmtDate(r.v.rfqDate),"prt-c-date")},
     {group:"RFQ",label:"Quotes Received (Nos)",cell:r=>field(r,"quotesReceived",r.v.quotesReceived,"tdt-num")},
     {group:"RFQ",label:"Status",cls:"prt-c-rfq",cell:r=>field(r,"rfqStatus",r.v.rfqStatus&&<span className={`prt-cmp ${r.v.rfqStatus==="Done"?"ok":"pend"}`}>{r.v.rfqStatus}</span>,"prt-c-rfq")},
-    {group:"RFQ",label:"Target Date",cls:"prt-c-date",cell:r=>field(r,"rfqTargetDate",r.v.rfqTargetDate&&<span className={!r.v.rfqDate&&r.v.rfqTargetDate<asOf?"prt-late":""}>{fmtDate(r.v.rfqTargetDate)}</span>,"prt-c-date")},
     {group:"Comparison",label:"Comparison Date",cls:"prt-c-date",cell:r=>field(r,"comparisonDate",fmtDate(r.v.comparisonDate),"prt-c-date")},
     {group:"Comparison",label:"Status",cls:"prt-c-cmp",cell:r=>field(r,"comparisonStatus",r.v.comparisonStatus&&<span className={`prt-cmp ${r.v.comparisonStatus==="Approved"?"ok":r.v.comparisonStatus==="Sent for Approval"?"sent":"prep"}`}>{r.v.comparisonStatus}</span>,"prt-c-cmp")},
-    {group:"Comparison",label:"Target Date",cls:"prt-c-date",cell:r=>field(r,"comparisonTargetDate",r.v.comparisonTargetDate&&<span className={!r.v.comparisonDate&&r.v.comparisonTargetDate<asOf?"prt-late":""}>{fmtDate(r.v.comparisonTargetDate)}</span>,"prt-c-date")},
-    {group:"PO / LOI",label:"Target Date",cls:"prt-c-date",cell:r=>field(r,"poTargetDate",r.v.poTargetDate&&<span className={poOverdue(r.v,asOf)?"prt-late":""}>{fmtDate(r.v.poTargetDate)}</span>,"prt-c-date")},
     {group:"PO / LOI",label:"Type",cell:r=>field(r,"orderType",r.v.orderType)},
     {group:"PO / LOI",label:"PO / LOI No.",cls:"prt-c-no",cell:r=>field(r,"poNo",r.v.poNo,"prt-c-no tdt-mono")},
     {group:"PO / LOI",label:"PO / LOI Date",cls:"prt-c-date",cell:r=>field(r,"poDate",fmtDate(r.v.poDate),"prt-c-date")},
+    {group:"PO / LOI",label:"PO Reply Date",cls:"prt-c-date",cell:r=>field(r,"poReplyDate",fmtDate(r.v.poReplyDate),"prt-c-date")},
     {group:"PO / LOI",label:"Order Qty",cell:r=>field(r,"orderQty",fmtQty(r.v.orderQty),"tdt-num")},
     {group:"PO / LOI",label:"Value (₹, excl. GST)",cls:"prt-c-money",cell:r=>field(r,"orderValue",fmtMoney(r.v.orderValue),"prt-c-money tdt-num")},
     {group:"Site indent",label:"Indent No.",cls:"prt-c-no",cell:r=>field(r,"indentNo",r.v.indentNo,"prt-c-no tdt-mono")},
@@ -251,24 +259,6 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
     {group:"Site indent",label:"Indent Qty",cell:r=>field(r,"indentQty",fmtQty(r.v.indentQty),"tdt-num")},
     {group:"Manufacturing",label:"Clearance Date",cls:"prt-c-date",cell:r=>field(r,"mfgClearanceDate",fmtDate(r.v.mfgClearanceDate),"prt-c-date")},
     {group:"Manufacturing",label:"Expected Delivery",cls:"prt-c-date",cell:r=><td key="exp" className="prt-c-date prt-calc" title="Mfg. clearance date + lead time">{fmtDate(expectedDelivery(r.v))||none}</td>},
-    ...Array.from({length:3},(_,index)=>{
-      const number=index+1;
-      const group=lotLabel(number);
-      const lotFor=(row:Row)=>row.v.lots.find(lot=>lot.lot===number);
-      const lotColumn=(label:string, cls:string, display:(lot:ProcLot)=>ReactNode)=>({
-        group,label,cls,cell:(row:Row)=>{
-          const lot=lotFor(row);
-          return <td key={group+label} className={cls||undefined}>{lot?display(lot)||none:none}</td>;
-        },
-      });
-      return [
-        lotColumn("Req. Qty (Site)","tdt-num",lot=>fmtQty(lot.requiredQty)),
-        lotColumn("Req. By Date","prt-c-date",lot=>fmtDate(lot.requiredBy)),
-        lotColumn("Delivered Qty","tdt-num",lot=>fmtQty(lot.deliveredQty)),
-        lotColumn("Delivery Date","prt-c-date",lot=>fmtDate(lot.deliveryDate)),
-        lotColumn("DC / Invoice No.","prt-c-no tdt-mono",lot=>lot.dcNo),
-      ];
-    }).flat(),
     {group:"Delivery",label:"Lots (site requirement → delivered)",cls:"prt-c-lots",cell:r=>{
       const body=<Lots lots={r.v.lots} asOf={asOf}/>;
       return <td key="lots" className={`prt-c-lots tdt-edit${dirtyCls(r,x=>x.lots)}${canEdit?" tdt-fill":""}`}>{canEdit?<button className="tdt-cellbtn" {...trigger("lots",r.item,`Edit delivery lots for ${r.v.documentNo}`)}><span>{r.v.lots.length?body:<span className="tdt-add">Add lot</span>}</span><Pencil size={12} className="tdt-cell-hint"/></button>:body}</td>;
@@ -285,7 +275,6 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
     case "RFQ":return small([v.rfqDate&&`RFQ ${fmtDate(v.rfqDate)}`,v.rfqStatus,v.rfqTargetDate&&<span className={!v.rfqDate&&v.rfqTargetDate<asOf?"prt-late":""}>Target {fmtDate(v.rfqTargetDate)}</span>]);
     case "Comparison":return small([v.comparisonDate&&`Comp. ${fmtDate(v.comparisonDate)}`,v.comparisonStatus,v.comparisonTargetDate&&<span className={!v.comparisonDate&&v.comparisonTargetDate<asOf?"prt-late":""}>Target {fmtDate(v.comparisonTargetDate)}</span>]);
     case "PO / LOI":return small([(v.orderType||v.poNo)&&[v.orderType,v.poNo].filter(Boolean).join(" "),v.poDate&&fmtDate(v.poDate),
-      !v.poDate&&v.poTargetDate&&<span className={poOverdue(v,asOf)?"prt-late":""}>Target {fmtDate(v.poTargetDate)}</span>,
       (v.orderQty!==null||v.orderValue!==null)&&[v.orderQty!==null&&`Qty ${fmtQty(v.orderQty)}`,v.orderValue!==null&&fmtMoney(v.orderValue)].filter(Boolean).join(" · ")]);
     case "Site indent":return small([v.indentNo,v.indentDate&&fmtDate(v.indentDate),v.indentQty!==null&&`Qty ${fmtQty(v.indentQty)}`]);
     case "Manufacturing":return small([v.mfgClearanceDate&&`Clearance ${fmtDate(v.mfgClearanceDate)}`,expectedDelivery(v)&&`Expected ${fmtDate(expectedDelivery(v))}`]);
@@ -309,7 +298,7 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
     <div className="register-dashboard">
       <div className="register-scope">
         <div className="register-scope-options">
-          <label><span>Service</span><select aria-label="Service filter" value={filters.service} onChange={e=>setFilters(f=>({...f,service:e.target.value}))}><option value="">All services</option>{PROC_SERVICES.map(s=><option key={s}>{s}</option>)}</select></label>
+          <label><span>Service</span><select aria-label="Service filter" value={filters.service} onChange={e=>setFilters(f=>({...f,service:e.target.value}))}><option value="">All services</option>{serviceOptions.map(s=><option key={s}>{s}</option>)}</select></label>
           <label className="work-stage-select"><span>Installation priority</span><select aria-label="Installation priority filter" value={filters.fix} onChange={e=>setFilters(f=>({...f,fix:e.target.value}))}><option value="">All fixes</option>{FIXES.map(s=><option key={s}>{s}</option>)}</select></label>
           <label><span>Stage</span><select aria-label="Stage filter" value={filters.stage} onChange={e=>setFilters(f=>({...f,stage:e.target.value}))}>
             <option value="">All stages</option>{STAGES.map(stage=><option key={stage}>{stage}</option>)}
@@ -324,8 +313,8 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
       </div>
 
       <div className="register-charts">
-        <StatusRing title="Procurement status" subtitle={`${scope.length} items · ${filters.service||"all services"} · ${fmtShort(scope.reduce((n,v)=>n+(v.orderValue??0),0))} order value`}
-          statuses={RING} items={scope} statusOf={ringKey} done={isOrdered} doneLabel="ordered" active={filters.stage} allKey={ORDERED} allLabel="All stages"
+        <StatusRing title="Procurement status" subtitle={`${ringItems.length} items · all services · ${fmtShort(ringItems.reduce((n,v)=>n+(v.orderValue??0),0))} order value`}
+          statuses={RING} items={ringItems} statusOf={ringKey} done={isOrdered} doneLabel="ordered" active={filters.stage} allKey={ORDERED} allLabel="All stages"
           onPick={k=>toggle("stage",k)} onAll={()=>setFilters(f=>({...f,stage:""}))} foot="PO / LOI issued or later" hint="Select a stage to filter rows">
           <div className="prt-delivery">
             <div className="prt-delivery-head"><span>Indent &amp; delivery</span><span>done / {scope.length} items · pending</span></div>
@@ -336,7 +325,7 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
           </div>
         </StatusRing>
         {/* Bars fill from the left: ordered first, not started last. */}
-        <ServiceBars title="Orders by service" subtitle="Across all services · select a segment" services={PROC_SERVICES} statuses={[...RING].reverse()} items={acrossServices} legend
+        <ServiceBars title="Orders by service" subtitle="Filtered items · select a segment" services={serviceOptions} statuses={[...RING].reverse()} items={scope} legend
           serviceOf={v=>v.service} statusOf={ringKey} done={isOrdered} doneLabel="Ordered" service={filters.service}
           onService={s=>toggle("service",s)} onSegment={(service,stage)=>setFilters(f=>({...f,service,stage}))} onAll={()=>setFilters(f=>({...f,service:"",stage:""}))}
           foot="Ordered = PO / LOI issued or later"/>
@@ -347,7 +336,6 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
           filtered={filtered} search={filters.search} onSearch={search=>setFilters(f=>({...f,search}))}
           placeholder="Search documents, vendors, PO or delivery" actions={actions}/>
         <SheetColumnLinks groups={groups} onJump={jumpTo}/>
-        {sheetPage.navigation}
         <div className="tdt-sheet-wrap" ref={sheet}>
           <table className="tdt-sheet prt-sheet">
             <thead>
@@ -362,7 +350,7 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
               </tr>
             </thead>
             <tbody>
-              {sheetPage.visible.map(r=>{
+              {shown.map(r=>{
                 const late=poOverdue(r.v,asOf)||deliveryOverdue(r.v,asOf);
                 return <tr key={r.item.id} className={`${late?"tdt-late":""}${drafts[r.item.id]?" tdt-row-dirty":""}`}>
                   <td className="tdt-c-sno tdt-sticky"><div className="tdt-sno"><span>{r.n}</span>{canEdit&&<span className="tdt-row-actions">
@@ -376,6 +364,8 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
           </table>
           {!shown.length&&<div className="tdt-none">{items.length ? "No items match these filters." : "No procurement items yet"}</div>}
         </div>
+        <TrackerExcel name={data.project?.code + " - Procurement tracker"}
+          columns={EXPORT_FIELDS.filter(f=>!["rfqTargetDate","comparisonTargetDate","poTargetDate"].includes(f.key))} rows={items}/>
       </section>
     </div>
 
@@ -391,10 +381,13 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
 
     {more&&<Popover anchor={more.anchor} width={400} title={more.title} onClose={()=>setMore(null)}><div className="tdt-more-body">{more.body}</div></Popover>}
 
-    {editing&&data.project&&<Editor projectId={data.project.id} editing={editing} canEdit={canEdit} tds={tds} asOf={asOf} onClose={()=>setEditing(null)}
+    {editing&&data.project&&<Editor serviceOptions={serviceOptions} projectId={data.project.id} editing={editing} canEdit={canEdit} tds={tds} asOf={asOf} onClose={()=>setEditing(null)}
       onDelete={editing.item?()=>{const item=editing.item!;setEditing(null);setDeleting(item);}:undefined}
       onSaved={(item,msg)=>{
-        if(editing.item)undo.push(savedStep(saveCtx,`edit of ${item.documentNo}`,[{id:item.id,item:toInput(editing.item)}]));
+        if(editing.item){
+          undo.commit([item.id]);
+          undo.push(savedStep(saveCtx,`edit of ${item.documentNo}`,item.id,editing.input));
+        }
         upsert([item]);setDrafts(d=>{const c={...d};delete c[item.id];return c;});setEditing(null);setMessage(msg);}}/>}
   </div></MoreContext.Provider>;
 }
@@ -412,8 +405,7 @@ function PackageSummary({rows,asOf,counts}:{rows:Row[];asOf:string;counts:Return
   const pct=(a:number,b:number)=>b?`${Math.round(a/b*100)}%`:"—";
   const totals=Object.fromEntries(MILESTONES.map(m=>[m.key,counts.byService.reduce((s,r)=>s+r.done[m.key],0)]));
   const fixRows=FIXES.map(f=>{const list=rows.map(r=>r.v).filter(v=>v.installationPriority===f);
-    const targets=list.map(v=>v.poTargetDate).filter((d):d is string=>!!d).sort();
-    return {f,total:list.length,target:targets[0]??null,po:list.filter(v=>v.poDate).length,full:list.filter(v=>stageOf(v)==="Fully Delivered").length,late:list.filter(v=>poOverdue(v,asOf)).length};});
+    return {f,total:list.length,po:list.filter(v=>v.poDate).length,full:list.filter(v=>stageOf(v)==="Fully Delivered").length,late:list.filter(v=>poOverdue(v,asOf)).length};});
   return <section className="tdt-card prt-summary">
     <div className="prt-summary-grid">
       <table>
@@ -424,8 +416,8 @@ function PackageSummary({rows,asOf,counts}:{rows:Row[];asOf:string;counts:Return
         </tbody>
       </table>
       <table>
-        <thead><tr><th>Priority</th><th>Items</th><th>PO / LOI target</th><th>Issued</th><th>Fully delivered</th><th>Overdue</th></tr></thead>
-        <tbody>{fixRows.map(r=><tr key={r.f}><th>{r.f}</th><td>{r.total}</td><td>{fmtDate(r.target)||"—"}</td><td>{r.po}</td><td>{r.full}</td><td className={r.late?"late":"zero"}>{r.late}</td></tr>)}</tbody>
+        <thead><tr><th>Priority</th><th>Items</th><th>Issued</th><th>Fully delivered</th><th>Overdue</th></tr></thead>
+        <tbody>{fixRows.map(r=><tr key={r.f}><th>{r.f}</th><td>{r.total}</td><td>{r.po}</td><td>{r.full}</td><td className={r.late?"late":"zero"}>{r.late}</td></tr>)}</tbody>
       </table>
     </div>
   </section>;
@@ -436,7 +428,7 @@ function CellPopover({pop,value,tds,mutate,onClose}:{pop:Pop;value:ProcItemInput
     <LotsEditor value={value} onChange={change=>mutate(change)}/>
     <div className="tdt-pop-foot"><span className="tdt-spacer"/><button className="tdt-secondary small" onClick={onClose}>Done</button></div>
   </Popover>;
-  if(pop.kind==="finalMake")return <FinalMakePopover anchor={pop.anchor} value={value} tds={tds} onClose={onClose} onApply={make=>{mutate(v=>({...v,finalMake:make}));onClose();}}/>;
+  if(pop.kind==="finalMake")return <FinalMakePicker key={pop.itemId} anchor={pop.anchor} value={value.finalMake} tenderMakes={value.tenderMakes} proposedMakes={tds?.makes} onClose={onClose} onApply={make=>{mutate(v=>({...v,finalMake:make}));onClose();}}/>;
   const f=fieldOf(pop.kind),key=pop.kind;
   if(f.kind==="select"){
     const current=value[key] as string|null;
@@ -445,33 +437,6 @@ function CellPopover({pop,value,tds,mutate,onClose}:{pop:Pop;value:ProcItemInput
     </Popover>;
   }
   return <ValuePopover anchor={pop.anchor} title={f.label} kind={f.kind as "text"|"longtext"|"int"|"qty"|"money"} max={f.max} value={value[key]} onClose={onClose} onApply={next=>{mutate(v=>({...v,[key]:next}));onClose();}}/>;
-}
-
-/** Final make: pick one of the TDS-proposed makes or the tender makes, or type another. */
-function FinalMakePopover({anchor,value,tds,onApply,onClose}:{anchor:DOMRect;value:ProcItemInput;tds?:TdsLink;onApply:(make:string)=>void;onClose:()=>void}){
-  const groups=useMemo(()=>{
-    const list=tenderMakeOptions(value.tenderMakes);
-    return tds?.makes.length?[{label:"Proposed in TDS",makes:tds.makes},...list]:list;
-  },[value.tenderMakes,tds]);
-  const known=groups.some(g=>g.makes.includes(value.finalMake));
-  const [picked,setPicked]=useState(known?value.finalMake:"");
-  const [other,setOther]=useState(known?"":value.finalMake);
-  const result=other.trim()||picked;
-  return <Popover anchor={anchor} width={330} title="Final make" onClose={onClose}>
-    <div className="tdt-makes-list">
-      {!groups.length&&<p className="tdt-pop-hint">No makes listed in Tender Makes. Type the make below.</p>}
-      {groups.map((g,i)=><div key={i} className="tdt-makes-group">{g.label&&<div className="tdt-makes-label">{g.label}</div>}
-        {g.makes.map(m=><label key={m}><input type="radio" name="final-make" checked={!other.trim()&&picked===m} onChange={()=>{setPicked(m);setOther("");}}/>{m}</label>)}
-      </div>)}
-      <div className="tdt-makes-group"><div className="tdt-makes-label">Other</div>
-        <input className="tdt-other prt-other" value={other} onChange={e=>setOther(e.target.value)} placeholder="Type make name" maxLength={200}/></div>
-    </div>
-    <div className="tdt-pop-foot">
-      {value.finalMake&&<button className="tdt-link" onClick={()=>onApply("")}>Clear</button>}
-      <span className="tdt-spacer"/><button className="tdt-secondary small" onClick={onClose}>Cancel</button>
-      <button className="tdt-primary small" disabled={!result} onClick={()=>onApply(result)}>Apply</button>
-    </div>
-  </Popover>;
 }
 
 /** Table of delivery lots; edits apply immediately to the row (saved with the Save bar or the drawer). */
@@ -499,7 +464,7 @@ function LotsEditor({value,onChange,disabled=false}:{value:ProcItemInput;onChang
   </div>;
 }
 
-function Editor({projectId,editing,canEdit,tds,asOf,onClose,onSaved,onDelete}:{projectId:string;editing:{item:ProcItem|null;input:ProcItemInput};canEdit:boolean;tds:Record<string,TdsLink>;asOf:string;onClose:()=>void;onSaved:(item:ProcItem,msg:string)=>void;onDelete?:()=>void}){
+function Editor({serviceOptions,projectId,editing,canEdit,tds,asOf,onClose,onSaved,onDelete}:{serviceOptions:readonly string[];projectId:string;editing:{item:ProcItem|null;input:ProcItemInput};canEdit:boolean;tds:Record<string,TdsLink>;asOf:string;onClose:()=>void;onSaved:(item:ProcItem,msg:string)=>void;onDelete?:()=>void}){
   const [form,setForm]=useState<ProcItemInput>(structuredClone(editing.input));
   const [busy,setBusy]=useState(false),[error,setError]=useState("");
   const isNew=!editing.item,readOnly=!canEdit;
@@ -538,7 +503,7 @@ function Editor({projectId,editing,canEdit,tds,asOf,onClose,onSaved,onDelete}:{p
                 const v=form[f.key] as any;
                 const wide=f.kind==="longtext"||f.key==="description";
                 return <label key={f.key} className={wide?"wide":""}><span>{f.label}{f.required&&" *"}</span>
-                  {f.kind==="select"?<select value={v??""} onChange={e=>set(f.key,e.target.value||null)}>{!f.required&&<option value="">—</option>}{(f.key==="installationPriority"?fixChoices(v):f.options!).map(o=><option key={o}>{o}</option>)}</select>
+                  {f.key==="service"?<ServicePicker value={String(v??"")} options={serviceOptions} label="Service" onChange={value=>set(f.key,value)}/>:f.kind==="select"?<select value={v??""} onChange={e=>set(f.key,e.target.value||null)}>{!f.required&&<option value="">—</option>}{(f.key==="installationPriority"?fixChoices(v):f.options!).map(o=><option key={o}>{o}</option>)}</select>
                   :f.kind==="longtext"?<textarea rows={3} value={v??""} maxLength={f.max} onChange={e=>set(f.key,e.target.value)}/>
                   :f.kind==="date"?<input type="date" value={v??""} max={dateMax(f.label)} onChange={e=>set(f.key,e.target.value||null)}/>
                   :f.kind==="text"?<input type="text" value={v??""} maxLength={f.max} list={f.key==="finalMake"?"prt-make-options":undefined} onChange={e=>set(f.key,e.target.value)}/>

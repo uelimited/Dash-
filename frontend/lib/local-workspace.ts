@@ -10,7 +10,7 @@ export async function workspaceRequest(options:RequestInit={}, knownVersion?:num
   const headers=new Headers(options.headers);
   if(method!=='GET'){headers.set('Content-Type','application/json');headers.set('X-Dash-Request','1');}
   const query=knownVersion===-1?'?initial=1':knownVersion!==undefined?`?version=${knownVersion}`:'';
-  const response=await fetch('/api/workspace'+query,{...options,method,headers,cache:'no-store',credentials:'same-origin'});
+  const response=await fetch('/dash-api/workspace'+query,{...options,method,headers,cache:'no-store',credentials:'same-origin'});
   if(response.ok&&method!=='GET'){
     const saved=await response.clone().json() as SavedWorkspace;
     window.dispatchEvent(new CustomEvent(workspaceEvent,{detail:saved}));

@@ -20,6 +20,8 @@ MAX_JSON = 20 * 1024 * 1024
 MAX_WORKBOOK = 5 * 1024 * 1024
 _workspace_snapshot = None
 _workspace_snapshot_lock = Lock()
+_tracker_snapshots = {}
+_tracker_snapshot_lock = Lock()
 
 
 class RequestError(Exception):
@@ -89,10 +91,24 @@ def workspace_request(method, payload=None, known_version=None, initial=False):
 def shivam_tracker_request(kind, project_id, method, payload=None):
     with transaction(method != 'GET') as db:
         state = read_current_workspace(db, None) if method == 'GET' else read_workspace(db)
+        if method == 'GET':
+            key = (kind, project_id)
+            version = state['version']
+            with _tracker_snapshot_lock:
+                cached = _tracker_snapshots.get(key)
+                if cached is not None and cached[0] == version:
+                    return cached[1]
+            response = rules('shivam-tracker', workspace=state['workspace'], kind=kind, projectId=project_id,
+                             method=method, input=payload)['response']
+            with _tracker_snapshot_lock:
+                previous = _tracker_snapshots.get(key)
+                if previous is None or previous[0] <= version:
+                    if key not in _tracker_snapshots and len(_tracker_snapshots) >= 32:
+                        _tracker_snapshots.pop(next(iter(_tracker_snapshots)))
+                    _tracker_snapshots[key] = (version, response)
+            return response
         result = rules('shivam-tracker', workspace=state['workspace'], kind=kind, projectId=project_id,
                        method=method, input=payload)
-        if method == 'GET':
-            return result['response']
         workspace = result['workspace']
         save_workspace(db, state['workspace'], workspace)
         version = state['version'] + 1
@@ -162,15 +178,18 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError('Incomplete request body.')
         return body
 
+    def request_route(self):
+        port = self.server.server_port
+        request_host = self.headers.get('Host')
+        if (request_host not in {f'127.0.0.1:{port}', f'localhost:{port}'}
+                or self.headers.get('Sec-Fetch-Site') == 'cross-site'
+                or self.headers.get('Origin') not in (None, f'http://{request_host}')):
+            raise RequestError('Request origin is not allowed.', 403)
+        return urlsplit(self.path)
+
     def handle_api(self):
         try:
-            host = f'127.0.0.1:{self.server.server_port}'
-            allowed = {host, f'localhost:{self.server.server_port}'}
-            request_host = self.headers.get('Host')
-            if (request_host not in allowed or self.headers.get('Sec-Fetch-Site') == 'cross-site'
-                    or self.headers.get('Origin') not in (None, f'http://{request_host}')):
-                raise RequestError('Request origin is not allowed.', 403)
-            route = urlsplit(self.path)
+            route = self.request_route()
             if route.path == '/health' and self.command == 'GET':
                 self.send_json(200, {'backend': 'python'})
                 return
@@ -190,6 +209,32 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_data(304, b'')
                 else:
                     self.send_json(200, result)
+            elif route.path == '/api/employee-directory' and self.command == 'GET':
+                term = parse_qs(route.query).get('q', [''])[0].strip().lower()
+                if term:
+                    if not 2 <= len(term) <= 254 or storage_mode() != 'supabase':
+                        self.send_json(200, {'people': []})
+                        return
+                    with transaction() as db:
+                        rows = db.execute('''
+                            SELECT email, display_name FROM employee_directory
+                            WHERE strpos(lower(display_name), ?) > 0 OR strpos(lower(email), ?) > 0
+                            ORDER BY CASE WHEN lower(email) = ? THEN 0
+                                          WHEN strpos(lower(display_name), ?) = 1 OR strpos(lower(email), ?) = 1 THEN 1
+                                          ELSE 2 END, lower(display_name), email
+                            LIMIT 8
+                        ''', (term,) * 5).fetchall()
+                    self.send_json(200, {'people': [dict(row) for row in rows]})
+                    return
+                email = parse_qs(route.query).get('email', [''])[0].strip().lower()
+                if len(email) > 254 or not re.fullmatch(r'[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}', email):
+                    raise RequestError('Enter a valid work email.')
+                if storage_mode() != 'supabase':
+                    self.send_json(200, {'person': None})
+                else:
+                    with transaction() as db:
+                        row = db.execute('SELECT email, display_name FROM employee_directory WHERE email=?', (email,)).fetchone()
+                    self.send_json(200, {'person': dict(row) if row else None})
             elif route.path == '/api/project-documents' and self.command in ('GET', 'POST', 'DELETE'):
                 self.documents_api(parse_qs(route.query))
             elif re.fullmatch(r'/api/trackers/(tds|procurement|drawing|wms)', route.path):
