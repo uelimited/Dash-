@@ -47,17 +47,29 @@ def connection_settings():
         raise RuntimeError('Configure SUPABASE_DB_URL in backend/.env.')
     try:
         import psycopg
-        from psycopg.conninfo import conninfo_to_dict
+        from psycopg.conninfo import conninfo_to_dict, make_conninfo
         from psycopg.rows import dict_row
     except ImportError as error:
         raise RuntimeError('Install the Python dependency in backend/requirements.txt.') from error
 
     params = conninfo_to_dict(dsn)
-    if not params.get('host') or not params.get('user') or params.get('port', '5432') != '5432':
-        raise RuntimeError('Use a PostgreSQL session pooler or direct connection on port 5432.')
+    host = params.get('host', '')
+    port = params.get('port', '5432')
+    if not host or not params.get('user') or port not in ('5432', '6543'):
+        raise RuntimeError('Use a PostgreSQL connection on port 5432 or a transaction pooler on port 6543.')
     if params.get('sslmode') not in (None, 'require', 'verify-ca', 'verify-full'):
         raise RuntimeError('The Supabase database connection must use TLS.')
-    return psycopg, dsn, {'connect_timeout': 8, 'sslmode': params.get('sslmode', 'require'), 'row_factory': dict_row}
+
+    # Hosted containers may scale out. Transaction pooling lets their idle
+    # clients share DB sessions and accepts the existing shared-pooler URL.
+    if os.environ.get('DASH_CONTAINER') == '1' and host.endswith('.pooler.supabase.com') and port == '5432':
+        port = '6543'
+        dsn = make_conninfo(dsn, port=port)
+
+    options = {'connect_timeout': 8, 'sslmode': params.get('sslmode', 'require'), 'row_factory': dict_row}
+    if port == '6543':
+        options['prepare_threshold'] = None
+    return psycopg, dsn, options
 
 
 @contextmanager
