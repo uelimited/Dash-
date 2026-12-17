@@ -12,7 +12,7 @@ from threading import Lock, Thread
 from urllib.parse import parse_qs, quote, urlsplit
 
 from database import ROOT, decode, encode, read_workspace, save_workspace, transaction
-from postgres import postgres_pool, storage_mode
+from postgres import postgres_pool
 from project_documents import DocumentError, MAX_DOCUMENT, document_request
 
 XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -212,7 +212,7 @@ class Handler(BaseHTTPRequestHandler):
             elif route.path == '/api/employee-directory' and self.command == 'GET':
                 term = parse_qs(route.query).get('q', [''])[0].strip().lower()
                 if term:
-                    if not 2 <= len(term) <= 254 or storage_mode() != 'supabase':
+                    if not 2 <= len(term) <= 254:
                         self.send_json(200, {'people': []})
                         return
                     with transaction() as db:
@@ -229,12 +229,9 @@ class Handler(BaseHTTPRequestHandler):
                 email = parse_qs(route.query).get('email', [''])[0].strip().lower()
                 if len(email) > 254 or not re.fullmatch(r'[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}', email):
                     raise RequestError('Enter a valid work email.')
-                if storage_mode() != 'supabase':
-                    self.send_json(200, {'person': None})
-                else:
-                    with transaction() as db:
-                        row = db.execute('SELECT email, display_name FROM employee_directory WHERE email=?', (email,)).fetchone()
-                    self.send_json(200, {'person': dict(row) if row else None})
+                with transaction() as db:
+                    row = db.execute('SELECT email, display_name FROM employee_directory WHERE email=?', (email,)).fetchone()
+                self.send_json(200, {'person': dict(row) if row else None})
             elif route.path == '/api/project-documents' and self.command in ('GET', 'POST', 'DELETE'):
                 self.documents_api(parse_qs(route.query))
             elif re.fullmatch(r'/api/trackers/(tds|procurement|drawing|wms)', route.path):
@@ -328,18 +325,17 @@ if __name__ == '__main__':
     parser.add_argument('--port', type=int, default=int(os.environ.get('DASH_BACKEND_PORT', 3300)))
     args = parser.parse_args()
     with ExitStack() as stack:
-        if storage_mode() == 'supabase':
-            try:
-                stack.enter_context(postgres_pool())
-                with transaction() as db:
-                    if not db.execute('SELECT initialized FROM dash_workspace WHERE id=1').fetchone()['initialized']:
-                        raise RuntimeError('Workspace is not initialized.')
-            except Exception as error:
-                code = getattr(error, 'sqlstate', None) or type(error).__name__
-                raise SystemExit(f'Supabase startup check failed ({code}). Verify the private connection and run the migration first.') from None
+        try:
+            stack.enter_context(postgres_pool())
+            with transaction() as db:
+                state = db.execute('SELECT initialized FROM dash_workspace WHERE id=1').fetchone()
+                if not state:
+                    raise RuntimeError('Workspace schema is missing its state row.')
+        except Exception as error:
+            code = getattr(error, 'sqlstate', None) or type(error).__name__
+            raise SystemExit(f'Supabase startup check failed ({code}). Verify SUPABASE_DB_URL and the Dash schema.') from None
         server = stack.enter_context(ThreadingHTTPServer(('127.0.0.1', args.port), Handler))
-        if storage_mode() == 'supabase':
-            Thread(target=warm_workspace, daemon=True).start()
+        Thread(target=warm_workspace, daemon=True).start()
         print(f'Dash Python API listening on http://127.0.0.1:{server.server_port}', flush=True)
         try:
             server.serve_forever()

@@ -3,7 +3,7 @@ import type {Workspace} from './project';
 // Retained only to recover the pre-MySQL browser records. New saves use the API.
 export const storageKey='unique-engineers-project-control-v1';
 export const workspaceEvent='project-workspace-updated';
-export type SavedWorkspace={workspace:Workspace;version:number;initialized:boolean;storage:'sqlite'|'supabase'};
+export type SavedWorkspace={workspace:Workspace;version:number;initialized:boolean;storage:'supabase'};
 
 export async function workspaceRequest(options:RequestInit={}, knownVersion?:number){
   const method=options.method||'GET';

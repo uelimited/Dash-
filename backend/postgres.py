@@ -19,21 +19,12 @@ def setting(name):
     return ''
 
 
-def storage_mode():
-    mode = setting('DASH_STORAGE') or 'sqlite'
-    if mode not in ('sqlite', 'supabase'):
-        raise ValueError('DASH_STORAGE must be sqlite or supabase.')
-    return mode
-
-
 class PostgresDatabase:
-    storage = 'supabase'
-
     def __init__(self, connection):
         self.connection = connection
 
     def execute(self, statement, params=()):
-        # Workspace queries share the same parameter markers as SQLite.
+        # Dash SQL uses question marks for bound parameters.
         return self.connection.execute(statement.replace('?', '%s'), params)
 
     def executemany(self, statement, rows):
@@ -94,7 +85,7 @@ def postgres_schema(explicit=None):
 
 
 @contextmanager
-def postgres_transaction(write=False, bootstrap=False, schema=None):
+def postgres_transaction(write=False, schema=None):
     target = postgres_schema(schema)
     if _pool is None:
         psycopg, dsn, options = connection_settings()
@@ -108,9 +99,7 @@ def postgres_transaction(write=False, bootstrap=False, schema=None):
         connection.isolation_level = IsolationLevel.READ_COMMITTED if write else IsolationLevel.REPEATABLE_READ
         connection.execute(f'SET LOCAL search_path = "{target}", pg_catalog;' " SET LOCAL lock_timeout = '8s'; SET LOCAL statement_timeout = '45s';",
                            prepare=False)
-        if bootstrap:
-            connection.execute('SELECT pg_advisory_xact_lock(691663020217892403)')
-        if write and not bootstrap:
+        if write:
             # Acquire before reading so existing conflict checks see the last committed version.
             connection.execute('SELECT version FROM dash_workspace WHERE id=1 FOR UPDATE').fetchone()
         yield PostgresDatabase(connection)

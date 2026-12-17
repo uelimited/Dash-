@@ -1,17 +1,10 @@
 import json
-import sqlite3
-from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
-from postgres import postgres_transaction, setting, storage_mode
+from postgres import postgres_transaction as transaction
 
 ROOT = Path(__file__).resolve().parent.parent
 REGISTERS = ('items', 'design', 'fronts', 'milestones', 'expenses', 'bills', 'recurring', 'history', 'stock', 'monthly', 'wms')
-
-
-def database_path():
-    configured = setting('DASH_SQLITE_PATH')
-    return ROOT / (configured or 'Database/dash.sqlite')
 
 
 def encode(value):
@@ -22,34 +15,11 @@ def decode(value):
     return json.loads(value) if isinstance(value, str) else value
 
 
-@contextmanager
-def transaction(write=False):
-    if storage_mode() == 'supabase':
-        with postgres_transaction(write) as db:
-            yield db
-        return
-    path = database_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(path, timeout=5, isolation_level=None)
-    db.row_factory = sqlite3.Row
-    try:
-        db.execute('PRAGMA foreign_keys = ON')
-        if db.execute("SELECT 1 FROM sqlite_schema WHERE name='dash_workspace'").fetchone() is None:
-            schema = (ROOT / 'Database/schema.sql').read_text(encoding='utf-8')
-            db.executescript(f'BEGIN IMMEDIATE;\n{schema}\nCOMMIT;')
-        db.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
-        yield db
-        db.commit()
-    finally:
-        db.close()
-
-
 def read_workspace(db):
     placeholders = ','.join('?' for _ in REGISTERS)
     sql = (f'SELECT project_id, register_name, record_data FROM dash_records WHERE register_name IN ({placeholders}) '
            'ORDER BY project_id, register_name, position')
-    batch = db.connection.pipeline() if getattr(db, 'storage', None) == 'supabase' else nullcontext()
-    with batch:
+    with db.connection.pipeline():
         state_cursor = db.execute('SELECT version, initialized FROM dash_workspace WHERE id=1')
         projects_cursor = db.execute('SELECT details FROM dash_projects ORDER BY position')
         records_cursor = db.execute(sql, REGISTERS)
@@ -65,7 +35,7 @@ def read_workspace(db):
         index[row['project_id']][row['register_name']].append(decode(row['record_data']))
     productivity = [decode(row['record_data']) for row in productivity_cursor]
     return {'workspace': {'projects': projects, 'productivity': productivity}, 'version': state['version'],
-            'initialized': bool(state['initialized']), 'storage': getattr(db, 'storage', 'sqlite')}
+            'initialized': bool(state['initialized']), 'storage': 'supabase'}
 
 
 def save_workspace(db, before, after):

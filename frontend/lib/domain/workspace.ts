@@ -15,7 +15,7 @@ import {registerDateTargets, registerTargetId, validRegisterDate} from '../regis
 import {isSitePin, siteLocationFields} from '../site-locations';
 
 export const registers=['items','design','fronts','milestones','expenses','bills','recurring','history','stock','monthly','wms'] as const;
-export type SavedWorkspace={workspace:Workspace;version:number;initialized:boolean;storage:'sqlite'|'supabase'};
+export type SavedWorkspace={workspace:Workspace;version:number;initialized:boolean;storage:'supabase'};
 const object=(value:unknown):value is Record<string,any>=>!!value&&typeof value==='object'&&!Array.isArray(value);
 const idValid=(value:unknown)=>typeof value==='string'&&value.length>0&&value.length<=191;
 

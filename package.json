@@ -6,8 +6,7 @@
     "build": "npm --prefix frontend run build",
     "start": "npm --prefix frontend run start",
     "db:check": "node frontend/scripts/run-python.mjs backend/check.py",
-    "supabase:check": "node frontend/scripts/run-python.mjs backend/supabase.py",
-    "supabase:migrate": "node frontend/scripts/run-python.mjs backend/migrate_supabase.py"
+    "supabase:check": "node frontend/scripts/run-python.mjs backend/supabase.py"
   },
   "engines": {
     "node": ">=22.13.0"
