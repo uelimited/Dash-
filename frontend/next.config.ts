@@ -11,6 +11,7 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       { source: '/site', has: [{ type: 'query', key: 'tab', value: 'stock' }], destination: '/site-stock', permanent: false },
+      { source: '/monthly', destination: '/weekly-targets', permanent: false },
       { source: '/trackers', destination: '/', permanent: false },
       { source: '/trackers/drawing', destination: '/design', permanent: false },
       { source: '/design/drawing', destination: '/design', permanent: false },

@@ -2,8 +2,8 @@ import { randomUUID as importId } from 'node:crypto';
 import { validateWorkspace, type SavedWorkspace } from './workspace';
 import { RowEditError } from '../row-edits';
 import { applyBatches } from '../register-updates';
-import { readProjectWorkbook, previewProjectWorkbook } from '../../app/api/tds-import/server-project-import';
-import type { TdsImportEntry } from '../../app/api/tds-import/server-tds-import';
+import { readProjectWorkbook, previewProjectWorkbook } from '@/sidebar/trackers/import/server-project-import';
+import type { TdsImportEntry } from '@/sidebar/trackers/import/server-tds-import';
 
 type WorkbookRequest = { saved: SavedWorkspace; projectId: string; filename: string; base64: string; selection?: string };
 

@@ -11,8 +11,8 @@ export type TrackerWorkbookLayout = {materialLabel:string;columns:WorkbookColumn
 export type TrackerWorkbookData = {columns:WorkbookColumn[]; cells:Record<string,Record<string,string|number>>};
 import type {SiteLocations} from "./site-locations";
 
-export type ProjectStatus = "Active" | "On hold" | "Discontinued";
-export const PROJECT_STATUSES: ProjectStatus[] = ["Active", "On hold", "Discontinued"];
+export type ProjectStatus = "Active" | "On hold" | "Discontinued" | "Completed";
+export const PROJECT_STATUSES: ProjectStatus[] = ["Active", "On hold", "Discontinued", "Completed"];
 /** Project status; older records without one are Active. */
 export const projectStatus = (p: Pick<Project,"status">): ProjectStatus => PROJECT_STATUSES.includes(p.status as ProjectStatus) ? p.status! : "Active";
 export type Project = { status?: ProjectStatus; gst?: number; margin?: number; siteLocations?: SiteLocations; dismissedRegisterTargets?: Record<string, string>; id: string; name: string; code: string; client: string; location: string; type: string; demo: boolean; start: string; end: string; asOf: string; contract: number; budget: number|null; retention: number|null; paymentDays: number|null; advance: number|null; monthlyAllowance: number; notes: string; trades: string[]; stock: Row[]; siteSetup?: Row[]; siteVendors?: Row[]; sitePeople?: Row[]; siteOrgBoard?: SiteOrgBoard; monthly: Row[]; wms?: Row[]; items: Row[]; design: Row[]; fronts: Row[]; milestones: Row[]; expenses: Row[]; bills: Row[]; recurring: Row[]; history: Row[]; sources?: Record<string,SourceInfo>; appliedUpdates?: string[]; trackerWorkbook?: TrackerWorkbookLayout; procurementWorkbook?: TrackerWorkbookLayout; drawingWorkbook?: TrackerWorkbookLayout; wmsWorkbook?: TrackerWorkbookLayout; };

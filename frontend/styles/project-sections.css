@@ -80,7 +80,6 @@
 
 .site-location-body { display: grid; gap: 14px; padding: 0 24px 24px; }
 .site-location-map { position: relative; isolation: isolate; height: clamp(280px, 42vh, 450px); border: 1px solid var(--line); border-radius: 12px; background: #eef2f5; }
-.site-location-map .leaflet-tile-pane { filter: grayscale(1); }
 .site-location-loading { display: grid; place-items: center; color: #53647b; }
 .site-location-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .site-location-card { display: grid; align-content: start; gap: 6px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
@@ -103,3 +102,10 @@
 .project-document-upload input { max-width: 100%; }
 .project-document-name, .project-document-actions { display: flex; align-items: center; gap: 8px; }
 .project-document-actions .btn { display: inline-flex; align-items: center; gap: 6px; }
+
+.site-location-dialog { width: min(1200px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px); padding: 0; border: 1px solid var(--line); border-radius: 14px; background: white; color: var(--text); }
+.site-location-dialog::backdrop { background: rgb(15 23 42 / 55%); }
+.site-location-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; }
+.site-location-dialog-header h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.site-location-dialog-body { padding: 0 12px 12px; }
+.site-location-dialog-body .site-location-map { height: min(75dvh, calc(100dvh - 105px)); min-height: 0; }

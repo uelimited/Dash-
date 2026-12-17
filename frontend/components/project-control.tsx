@@ -4,9 +4,9 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, type ComponentType } from 'react';
 import type { Workspace } from '@/lib/project';
-import type { PageProps } from '@/lib/page-navigation';
-import Dashboard from './dashboard-shell';
-import Portfolio from './portfolio';
+import type { PageProps } from '@/sidebar/page-navigation';
+import Dashboard from '@/sidebar/dashboard-shell';
+import Portfolio from '@/sidebar/overview/portfolio';
 import DatabaseStart from './database-start';
 import WorkspaceLoading from './workspace-loading';
 import { useWorkspace } from './workspace-provider';
@@ -14,10 +14,11 @@ import { useWorkspace } from './workspace-provider';
 type Props = {
   view?: PageProps['view'];
   ProjectPage?: ComponentType<PageProps>;
+  completedProjects?: boolean;
   PortfolioPage?: ComponentType<{ workspace: Workspace }>;
 };
 
-function WorkspaceView({ view = 'overview', ProjectPage, PortfolioPage }: Props) {
+function WorkspaceView({ view = 'overview', ProjectPage, PortfolioPage, completedProjects }: Props) {
   const query = useSearchParams();
   const selected = ProjectPage ? query.get('project') : null;
   const { data, version, loadFailed } = useWorkspace();
@@ -41,7 +42,7 @@ function WorkspaceView({ view = 'overview', ProjectPage, PortfolioPage }: Props)
     {loadFailed && <div className="database-offline" role="status">Updates are temporarily unavailable. Showing the last loaded records.</div>}
     {selected && ProjectPage
       ? <Dashboard key={`${view}:${query}`} ProjectPage={ProjectPage} view={view} projectId={selected} workspace={workspace} version={version} />
-      : <Portfolio workspace={workspace} version={data.version} view={PortfolioPage ? 'productivity' : 'overview'} PortfolioPage={PortfolioPage} />}
+      : <Portfolio workspace={workspace} version={data.version} view={completedProjects ? 'completed' : PortfolioPage ? 'productivity' : 'overview'} PortfolioPage={PortfolioPage} />}
   </>;
 }
 

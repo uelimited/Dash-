@@ -35,6 +35,8 @@
     "components/**/*.ts",
     "components/**/*.tsx",
     "lib/**/*.ts",
+    "sidebar/**/*.ts",
+    "sidebar/**/*.tsx",
     ".next-ue/types/**/*.ts",
     ".next-production/types/**/*.ts"
   ],
