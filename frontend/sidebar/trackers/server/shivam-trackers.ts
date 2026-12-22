@@ -148,17 +148,16 @@ export function shivamTracker(workspace: Workspace, kind: unknown, projectId: st
   const register = material ? 'items' : kind === 'drawing' ? 'design' : 'wms';
   const records = [...(project[register] ?? [])];
   const relevant = (row: Row) => !material || inRegister(row, kind);
-  const view = (row: Row) => valuesFor(project, row, records.indexOf(row), kind);
+  const sourceOrder = (row: Row) => row.trackerSourceOrder?.[kind] as { order: number; serial: number } | undefined;
+  const view = (row: Row) => ({
+    ...valuesFor(project, row, records.indexOf(row), kind),
+    sourceSerial: sourceOrder(row)?.serial,
+  });
   const summary = { id: project.id, code: project.code, name: project.name };
   if (method === 'GET') {
-    const section = kind === 'drawing' ? 'design' : kind;
-    const orderKey = `order:${section}`;
-    const serialKey = `serial:${section}`;
-    const ordered = records.filter(relevant).sort((a,b)=>
-      (a.workbookCells?.[orderKey] ?? Number.MAX_SAFE_INTEGER) - (b.workbookCells?.[orderKey] ?? Number.MAX_SAFE_INTEGER));
-    const items = ordered.map(view);
-    const serials = Object.fromEntries(ordered.flatMap(row=>
-      row.workbookCells?.[serialKey] == null ? [] : [[row.id,row.workbookCells[serialKey]]]));
+    const items = records.filter(relevant).sort((left, right) =>
+      (sourceOrder(left)?.order ?? Infinity) - (sourceOrder(right)?.order ?? Infinity)
+    ).map(view);
     const tds = kind === 'procurement' ? Object.fromEntries(records.filter(row => inRegister(row, 'tds')).map((row, i) => {
       const entry = asTds(project, row, i);
       return [entry.documentNo, { status: latestStatus(entry), makes: entry.proposedMakes, priority: entry.priority }];
@@ -175,7 +174,7 @@ export function shivamTracker(workspace: Workspace, kind: unknown, projectId: st
       columns: layout.columns,
       cells: Object.fromEntries(records.filter(relevant).flatMap(row=>row.workbookCells ? [[row.id,row.workbookCells]] : [])),
     } : undefined;
-    return { response: { project: summary, projects: [summary], items, tds, procurementMakes, procurementStatuses, procurementReplyDates, workbook, serials } };
+    return { response: { project: summary, projects: [summary], items, tds, procurementMakes, procurementStatuses, procurementReplyDates, workbook } };
   }
   const confirmRow = (change: any) => {
     const index = records.findIndex(row => relevant(row) && row.id === change?.id);

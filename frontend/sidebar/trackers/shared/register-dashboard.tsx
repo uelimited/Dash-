@@ -1,45 +1,21 @@
 "use client";
 import React,{useMemo,useState} from "react";
-import {Plus,ArrowUpRight,Check,ChevronRight,FileSpreadsheet,Search,SlidersHorizontal,Trash2,X} from "lucide-react";
+import {Plus,ArrowUpRight,Check,ChevronRight,FileSpreadsheet,Search,SlidersHorizontal,X} from "lucide-react";
 import {inRegister,Project,Row,STAGES,TDS,approved,money,pct,dateLabel} from "@/lib/project";
 import {colors,tdsColors,tdsNames,stageColors,tradeColor} from "@/lib/chart-palette";
 import {TrackerFilters,TrackerSection,defaultTrackerFilters,filterTracker,trackerSummary,WORK_STAGES,BUDGET_FILTERS,isActiveCondition,trackerDisplayColumns,trackerFilterColumns,trackerWorkbookLayout} from "@/lib/tracker";
 import TrackerTable from "./tracker-table";
-import TdsImport from "./tds-import";
-import {workspaceRequest} from "@/lib/local-workspace";
 import TrackerColumnFilters from "./tracker-column-filters";
 
 type Props={project:Project;workspaceVersion:number;section:TrackerSection;filters:TrackerFilters;onFilters:(f:TrackerFilters)=>void;onDetail:(r:Row)=>void;onEdit:(r:Row)=>void;onAdd:()=>void;onTracker:()=>void};
 function Dot({color}:{color:string}){return <i className="chart-dot" style={{background:color}}/>}
  
-export default function RegisterDashboard({project:p,workspaceVersion,section,filters:f,onFilters,onDetail,onEdit,onAdd,onTracker}:Props){
+export default function RegisterDashboard({project:p,section,filters:f,onFilters,onDetail,onEdit,onAdd,onTracker}:Props){
   const canEdit=true;
   const [useWorkbook,setUseWorkbook]=useState(true);
-  const [deleting,setDeleting]=useState(false);
-  const [deleteError,setDeleteError]=useState("");
   const tableCount=p.items.filter(row=>inRegister(row,section)).length;
-  const tableName=section==="tds"?"TDS":"Procurement";
-  async function deleteTable(){
-    if(!canEdit||deleting||!tableCount)return;
-    if(!window.confirm(`Delete all ${tableCount} ${tableCount===1?"row":"rows"} from the ${tableName} table for ${p.name}? This includes rows hidden by filters. The other tracker will keep its rows.`))return;
-    setDeleting(true);
-    setDeleteError("");
-    try{
-      const response=await workspaceRequest({method:"DELETE",body:JSON.stringify({
-        kind:"tracker",projectId:p.id,section,version:workspaceVersion,count:tableCount,
-      })});
-      if(!response.ok){
-        const result=await response.json();
-        throw new Error(result.error||"The table could not be deleted.");
-      }
-    }catch(error){
-      setDeleteError(error instanceof Error?error.message:"The table could not be deleted.");
-    }finally{
-      setDeleting(false);
-    }
-  }
   const layout=trackerWorkbookLayout(p,section);
-  const workbook=!!layout?.columns.length;
+  const workbook=false; // fixed default table format; uploaded workbook layouts are never shown
   const workbookView=workbook&&useWorkbook;
   const materialLabel=workbookView?layout!.materialLabel:"Material / package";
   const columns=useMemo(()=>trackerDisplayColumns(p,section,workbookView),[layout,section,workbookView]);
@@ -104,11 +80,6 @@ export default function RegisterDashboard({project:p,workspaceVersion,section,fi
       {activeFilters.length>0&&<div className="tracker-active-filters">{activeFilters.map(([key,value,empty])=><button key={key} onClick={()=>change({[key]:empty})} aria-label={`Remove ${key} filter: ${value}`}>{key==="search"?`Search: ${value}`:value}<X size={11}/></button>)}</div>}
       <TrackerTable rows={rows} section={section} columns={columns} materialLabel={materialLabel} workbookView={workbookView} projectCode={p.code} onDetail={onDetail} onEdit={onEdit} onReset={clear}/>
       {canEdit&&<div className="tds-import-toolbar">
-        <TdsImport projectId={p.id}/>
-        {(tableCount>0||deleting)&&<button type="button" className="btn danger" disabled={deleting} onClick={()=>void deleteTable()}>
-          <Trash2 size={14} aria-hidden="true"/>{deleting?"Deleting…":"Delete table"}
-        </button>}
-        {deleteError&&<p className="form-error" role="alert">{deleteError}</p>}
       </div>}
     </section>
   </div>;

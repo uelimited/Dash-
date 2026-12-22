@@ -53,6 +53,11 @@ export default function Dashboard({workspace,version,projectId,view,ProjectPage}
   const canEdit=true;
   const router=useRouter();
   const query=useSearchParams();
+  const showPlan=query.get("tab")==="plan";
+  const weeklyTargetsQuery=new URLSearchParams(query.toString());
+  weeklyTargetsQuery.delete("tab");
+  const weeklyPlanQuery=new URLSearchParams(weeklyTargetsQuery);
+  weeklyPlanQuery.set("tab","plan");
   const [registerFilters,setRegisterFilters]=useState(()=>{
     const trades=query.getAll("trade").filter(trade=>trade&&trade!=="All trades");
     return {...defaultTrackerFilters,trades,...Object.fromEntries(["status","workStage","budget","search"].flatMap(key=>query.has(key)?[[key,query.get(key)!]]:[]))};
@@ -147,7 +152,13 @@ export default function Dashboard({workspace,version,projectId,view,ProjectPage}
       <header className="topbar"><button className="menu-button icon-button" aria-label="Open navigation" onClick={()=>setMobileNav(!mobileNav)}><Menu size={20}/></button><span>MEPF <i/> Civil <i/> BMS / ELV</span>{(saving||p.demo)&&<span role={saving?"status":undefined}>{saving?"Saving…":"Sample data"}</span>}</header>
       <main>
         {error&&<div className="error-banner" role="alert"><span>{error}</span><button aria-label="Dismiss error" className="icon-button" onClick={()=>setError("")}><X size={16}/></button></div>}
-        <div className="page-heading"><div><p className="eyebrow">{p.name}</p><h1>{titles[view]}</h1></div><span className="reporting-date">Reporting date · {dateLabel(p.asOf)}</span></div>
+        <div className="page-heading"><div><p className="eyebrow">{p.name}</p><h1>{titles[view]}</h1></div><div className="project-heading-meta">
+          {view==="monthly"&&<nav className="weekly-heading-tabs" aria-label="Weekly Targets views">
+            <Link className="btn" href={pagePaths.monthly+"?"+weeklyTargetsQuery} aria-current={!showPlan?"page":undefined}>Targets</Link>
+            <Link className="btn" href={pagePaths.monthly+"?"+weeklyPlanQuery} aria-current={showPlan?"page":undefined}>Planned vs. Completed</Link>
+          </nav>}
+          <span className="reporting-date">Reporting date · {dateLabel(p.asOf)}</span>
+        </div></div>
 
 
         <ProjectPage key={p.id} p={p} workspaceVersion={version.current} view={view} go={go} openRow={openRow} edit={edit} add={add} saveProject={saveProject} registerFilters={registerFilters} setRegisterFilters={setRegisterFilters} setDetail={setDetail}/>

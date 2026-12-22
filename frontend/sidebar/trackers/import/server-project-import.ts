@@ -182,7 +182,8 @@ function previewAdditional(project:Project,header:SheetHeader,layout?:TrackerWor
   });
   for(const row of proposed.values()){
     if(conflicts.has(row.id))continue;
-    preview.rows.push(row);
+    if(row.changes.length||row.addToProcurement)preview.rows.push(row);
+    else preview.unchanged++;
   }
   return preview;
 }
@@ -245,7 +246,8 @@ function previewWms(project:Project,sheet:ExcelJS.Worksheet,layout:TrackerWorkbo
           : [];
       });
       changes.push(...workbookChanges(row,previous,rawColumns));
-      preview.rows.push({line,id,name:String(values.title),isNew:!previous,changes});
+      if(changes.length)preview.rows.push({line,id,name:String(values.title),isNew:!previous,changes});
+      else preview.unchanged++;
     }catch(error){
       if(!(error instanceof FlatValidationError))throw error;
       preview.issues.push({line,message:error.message});
@@ -314,39 +316,17 @@ export function previewProjectWorkbook(project:Project,sheets:ExcelJS.Worksheet[
     result.issues.push({line:row.line,tracker:row.tracker,sheet:row.sheet,message:"This record also appears on another worksheet in the same tracker."});
     return false;
   });
-  const worksheetNames=new Map(sheets.map(sheet=>[sheet.name,sheet]));
-  const serialColumns=new Map<string,number>();
-  for(const {sheet} of result.trackers){
-    const worksheet=worksheetNames.get(sheet);
-    if(!worksheet)continue;
-    for(let line=1;line<=Math.min(16,worksheet.rowCount)&&!serialColumns.has(sheet);line++){
-      worksheet.getRow(line).eachCell((cell,index)=>{
-        if(["sno","srno","serialno","serialnumber"].includes(normalize(scalar(cell))))serialColumns.set(sheet,index);
-      });
-    }
-  }
-  const registers={tds:project.items,procurement:project.items,design:project.design,wms:project.wms??[]};
-  const existing=Object.fromEntries(Object.entries(registers).map(([kind,rows])=>[kind,new Map(rows.map(row=>[row.id,row]))]));
-  const positions=new Map<WorkbookTracker,number>();
+  // Fixed default table format: uploaded files only fill the default columns.
+  // Extra workbook columns, workbook order and serial numbers are never imported.
   result.rows=result.rows.filter(row=>{
-    const section=row.tracker!;
-    const position=(positions.get(section)??0)+1;
-    positions.set(section,position);
-    const old=existing[section].get(row.id)?.workbookCells;
-    const serialColumn=serialColumns.get(row.sheet!);
-    const sheet=worksheetNames.get(row.sheet!);
-    const serial=sheet&&serialColumn?scalar(sheet.getRow(row.line).getCell(serialColumn))??position:position;
-    for(const [key,label,after] of [
-      [`order:${section}`,"Workbook order",position],
-      [`serial:${section}`,"S. No.",serial],
-    ] as const){
-      if(old?.[key]!==after)row.changes.push({section:"workbook",key,label,before:old?.[key]==null?null:String(old[key]),after});
-    }
+    row.changes=row.changes.filter(change=>change.section!=="workbook");
     if(row.changes.length||row.addToTds||row.addToProcurement)return true;
     result.unchanged++;
-    const tracker=result.trackers.find(item=>item.section===section&&item.sheet===row.sheet);
+    const tracker=result.trackers.find(item=>item.section===row.tracker&&item.sheet===row.sheet);
     if(tracker)tracker.unchanged++;
     return false;
   });
+  layouts.tds=undefined;
+  layouts.procurement.clear();layouts.design.clear();layouts.wms.clear();
   return {preview:result,layouts,linkProcurement:!others.some(sheet=>sheetKind(sheet.name)==="procurement")};
 }

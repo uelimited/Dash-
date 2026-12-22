@@ -19,7 +19,7 @@ import "@/sidebar/trackers/shared/procurement-tracker.css";
 
 const send=(projectId:string,method:string,body:unknown)=>request(`${API}?project=${encodeURIComponent(projectId)}`,method,body);
 const API="/dash-api/trackers/procurement";
-const toInput=(i:ProcItem):ProcItemInput=>{const {id:_i,projectId:_p,position:_o,version:_v,...rest}=i;return structuredClone(rest);};
+const toInput=(i:ProcItem):ProcItemInput=>{const {id:_i,projectId:_p,position:_o,sourceSerial:_serial,version:_v,...rest}=i;return structuredClone(rest);};
 const qtyFmt=new Intl.NumberFormat("en-IN",{maximumFractionDigits:3});
 const moneyFmt=new Intl.NumberFormat("en-IN",{maximumFractionDigits:0});
 const fmtQty=(n:number|null)=>n===null?"":qtyFmt.format(n);
@@ -63,7 +63,7 @@ const noFilters:Filters={search:"",service:"",stage:"",fix:"",poLate:false,deliv
 type PopKind=ProcFieldKey|"lots"|"finalMake";
 type Pop={kind:PopKind;itemId:string;anchor:DOMRect};
 type Mutate=(change:(v:ProcItemInput)=>ProcItemInput)=>void;
-type Row={item:ProcItem;v:ProcItemInput;n:string|number};
+type Row={item:ProcItem;v:ProcItemInput;n:number};
 
 const setLot=(v:ProcItemInput,n:number,patch:Partial<ProcLot>):ProcItemInput=>({...v,lots:v.lots.map(l=>l.lot===n?{...l,...patch}:l)});
 const addLot=(v:ProcItemInput):ProcItemInput=>{const next=Math.max(0,...v.lots.map(l=>l.lot))+1;return next>MAX_LOTS?v:{...v,lots:[...v.lots,newLot(next)]};};
@@ -142,7 +142,7 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
   itemsRef.current=items;
   const tds=data?.tds??{};
   // S. No. is the row's place in the sheet, so it always runs 1, 2, 3 … and closes up after a delete.
-  const rows=useMemo<Row[]>(()=>items.map((item,i)=>({item,v:drafts[item.id]??toInput(item),n:data?.serials?.[item.id]??i+1})),[items,drafts,data?.serials]);
+  const rows=useMemo<Row[]>(()=>items.map((item,i)=>({item,v:drafts[item.id]??toInput(item),n:item.sourceSerial??i+1})),[items,drafts]);
   const asOf=today();
   const counts=useMemo(()=>countItems(rows.map(r=>r.v),asOf),[rows,asOf]);
   const matches=(v:ProcItemInput)=>{

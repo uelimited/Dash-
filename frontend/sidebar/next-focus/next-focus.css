@@ -1,0 +1,39 @@
+.next-focus-tasks { margin: 0; padding: 0; list-style: none; }
+.next-focus-tasks > li { border-top: 1px solid var(--line); }
+.next-focus-task summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 20px;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 600;
+}
+.next-focus-task summary::-webkit-details-marker { display: none; }
+.next-focus-task summary:focus-visible { outline: 2px solid #3979ed; outline-offset: -3px; }
+.next-focus-task summary:hover, .next-focus-task[open] summary { background: #f4f7fb; }
+.next-focus-task[open] summary svg { transform: rotate(90deg); }
+.next-focus-task summary small, .next-focus-task dt { color: #53647b; font-size: 12px; font-weight: 400; }
+.next-focus-task-body { display: grid; gap: 12px; padding: 12px 20px 16px 46px; }
+.next-focus-task-body dl { display: flex; flex-wrap: wrap; gap: 12px 26px; margin: 0; }
+.next-focus-task-body dd { margin: 4px 0 0; }
+.next-focus-task-body a { display: inline-flex; align-items: center; gap: 5px; justify-self: start; color: #2169be; }
+
+.next-focus-group-toggle { cursor: pointer; list-style: none; }
+.next-focus-group-toggle::-webkit-details-marker { display: none; }
+.next-focus-group-toggle:focus-visible { outline: 2px solid #3979ed; outline-offset: -3px; }
+.next-focus-group-label { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 18px; font-weight: 600; }
+.next-focus-group[open] > .next-focus-group-toggle > svg { transform: rotate(90deg); }
+
+.next-focus-group-toggle:hover { background: #f7f9fc; }
+.next-focus-group-toggle > svg, .next-focus-task summary > svg { color: #62758c; flex-shrink: 0; }
+.next-focus-task summary small { padding: 4px 8px; border-radius: 6px; background: #edf2f8; }
+.next-focus-task-body { background: #f8fafc; }
+.next-focus-task-body dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.next-focus-task-body a { font-weight: 600; }
+@media (max-width: 560px) {
+  .next-focus-task summary { grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; }
+  .next-focus-task summary small { grid-column: 2; justify-self: start; }
+  .next-focus-task-body dl { grid-template-columns: 1fr; }
+}

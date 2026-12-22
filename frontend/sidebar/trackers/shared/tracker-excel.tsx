@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Download, Upload } from "lucide-react";
+import { styleExcelSheet } from "@/lib/excel-style";
 
 type Column = { key: string; label: string };
 type ImportSheet = {
@@ -10,11 +11,13 @@ type ImportSheet = {
   refresh: () => Promise<void>;
 };
 
-export default function TrackerExcel({ name, columns, rows, importer }: {
+export default function TrackerExcel({ name, columns, rows, importer, worksheetName = "Tracker", className = "sheet-bottom tracker-excel-actions" }: {
   name: string;
   columns: readonly Column[];
   rows: readonly object[];
   importer?: ImportSheet;
+  worksheetName?: string;
+  className?: string;
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -26,9 +29,8 @@ export default function TrackerExcel({ name, columns, rows, importer }: {
     try {
       const { Workbook } = await import("exceljs");
       const workbook = new Workbook();
-      const sheet = workbook.addWorksheet("Tracker");
+      const sheet = workbook.addWorksheet(worksheetName);
       sheet.columns = columns.map(column => ({ key: column.key, header: column.label, width: 24 }));
-      sheet.getRow(1).font = { bold: true };
       sheet.views = [{ state: "frozen", ySplit: 1 }];
       for (const row of rows) {
         sheet.addRow(Object.fromEntries(columns.map(({key}) => {
@@ -36,6 +38,7 @@ export default function TrackerExcel({ name, columns, rows, importer }: {
           return [key, Array.isArray(value) ? value.join(", ") : value ?? ""];
         })));
       }
+      styleExcelSheet(sheet);
       const bytes = await workbook.xlsx.writeBuffer();
       const url = URL.createObjectURL(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
       const link = document.createElement("a");
@@ -97,7 +100,7 @@ export default function TrackerExcel({ name, columns, rows, importer }: {
     }
   }
 
-  return <div className="sheet-bottom tracker-excel-actions">
+  return <div className={className}>
     <div className="documents-actions">
       <button type="button" className="btn primary" disabled={busy} onClick={() => void download()}><Download size={15}/>Download Excel</button>
       {importer && <>

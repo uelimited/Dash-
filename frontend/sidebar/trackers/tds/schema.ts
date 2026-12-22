@@ -33,6 +33,7 @@ export type TdsItem = {
   id: string;
   projectId: string;
   position: number;
+  sourceSerial?: number;
   sNo: number | null;
   service: string;
   documentNo: string;
@@ -57,11 +58,11 @@ export type TdsPayload = {
   procurementMakes?: Record<string, string>;
   procurementStatuses?: Record<string, string>;
   procurementReplyDates?: Record<string, string | null>;
-  serials?: Record<string,string|number>; workbook?: { columns: {key:string;label:string;group:string}[]; cells: Record<string,Record<string,string|number>> };
+  workbook?: { columns: {key:string;label:string;group:string}[]; cells: Record<string,Record<string,string|number>> };
 };
 
 // Editable item fields (everything except id/project/position/version).
-export type TdsItemInput = Omit<TdsItem, "id" | "projectId" | "position" | "version">;
+export type TdsItemInput = Omit<TdsItem, "id" | "projectId" | "position" | "sourceSerial" | "version">;
 
 type FieldKind = "text" | "longtext" | "number" | "select" | "makes";
 export type TdsField = { key: keyof TdsItemInput; label: string; kind: FieldKind; required?: boolean; max?: number; options?: readonly string[] };

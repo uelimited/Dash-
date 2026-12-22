@@ -9,9 +9,9 @@ export type FlatField = {
   key: string; column: string; label: string; kind: FlatKind; group: string;
   required?: boolean; max?: number; options?: readonly string[];
 };
-export type FlatItem = FlatValues & { id: string; projectId: string; position: number; version: number };
+export type FlatItem = FlatValues & { id: string; projectId: string; position: number; sourceSerial?: number; version: number };
 export type FlatProject = { id: string; code: string; name: string };
-export type FlatPayload = { project: FlatProject | null; items: FlatItem[]; serials?: Record<string,string|number>; workbook?: TrackerWorkbookData };
+export type FlatPayload = { project: FlatProject | null; items: FlatItem[]; workbook?: TrackerWorkbookData };
 
 export class FlatValidationError extends Error { constructor(message: string, public status = 400) { super(message); } }
 

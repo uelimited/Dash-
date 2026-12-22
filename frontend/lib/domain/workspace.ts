@@ -6,7 +6,7 @@ import {collectLegacyProductivity} from './productivity-migration.mjs';
 import type {ProductivityRecord} from '../productivity';
 import {isDeepStrictEqual} from 'node:util';
 import {randomUUID} from 'node:crypto';
-import {blankProject,initialWorkspace,inRegister,type Workspace,type Project,type Row} from '../project';
+import {blankProject,initialWorkspace,type Workspace,type Project,type Row} from '../project';
 import {ensurePortfolio} from './portfolio-seed';
 import {applyRegisterUpdates} from '../register-updates';
 import {applyRowEdit,RowEditError} from '../row-edits';
@@ -143,21 +143,6 @@ export function mutateWorkspace(saved:SavedWorkspace,method:string,input:any):Wo
     if(input.kind==='project'){
       if(input.version!==saved.version)throw new RowEditError('Records changed. Review the latest project before deleting.',409);
       return {projects:workspace.projects.filter(p=>p.id!==input.projectId)};
-    }
-    if(input.kind==='tracker'){
-      const section=input.section;
-      if(section!=='tds'&&section!=='procurement')throw new RowEditError('Choose a TDS or Procurement table.');
-      const other=section==='tds'?'procurement':'tds';
-      const count=project.items.filter(row=>inRegister(row,section)).length;
-      if(input.version!==saved.version||input.count!==count)throw new RowEditError('Records changed. Review the latest table before deleting.',409);
-      if(!count)throw new RowEditError('This table is already empty.',409);
-      const items=project.items.flatMap(row=>{
-        if(!inRegister(row,section))return [row];
-        return inRegister(row,other)?[{...row,registerSections:[other]}]:[];
-      });
-      const name=section==='tds'?'TDS':'Procurement';
-      const history=[{id:randomUUID(),name:`Cleared ${name} table · ${count} rows`,date:new Date().toISOString()},...project.history].slice(0,1000);
-      return {...workspace,projects:workspace.projects.map(p=>p.id===project.id?{...p,items,history}:p)};
     }
     if(input.section==='monthly'){
       const saved=project.monthly.find(task=>task.id===input.id) as MonthlyTask|undefined;

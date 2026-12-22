@@ -11,6 +11,7 @@ const trackerMethods = [...readOnly, "POST", "PUT", "PATCH", "DELETE"];
 const endpoints = new Map<string, readonly string[]>([
   ["workspace", trackerMethods],
   ["tds-import", [...readOnly, "POST"]],
+  ["drawing-files", ["GET", "POST"]],
   ["project-documents", [...readOnly, "POST", "DELETE"]],
   ["employee-directory", readOnly],
   ["trackers/tds", trackerMethods],
