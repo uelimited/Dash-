@@ -2,9 +2,9 @@
 
 import ProjectControl from "@/components/project-control";
 import {useState} from "react";
-import {ArrowUpRight} from "lucide-react";
+import {ArrowUpRight,ChevronRight} from "lucide-react";
 import {approved,dateLabel,inRegister,ordered,type Row} from "@/lib/project";
-import {Empty,SectionTitle} from "@/components/shared/page-ui";
+import {Empty} from "@/components/shared/page-ui";
 import type {PageProps} from "@/sidebar/page-navigation";
 
 const teams=["TDS","Procurement","Design"] as const;
@@ -43,16 +43,33 @@ function FocusPage({p}:PageProps){
       <label>Trade <select value={trade} onChange={e=>setTrade(e.target.value)}><option>All trades</option>{p.trades.map(name=><option key={name}>{name}</option>)}</select></label>
       <input aria-label="Search next focus" placeholder="Search next focus" value={query} onChange={e=>setQuery(e.target.value)}/>
     </div>
-    {visible.map(group=><section key={group.title} className="surface">
-      <SectionTitle>{group.title} <span className="portfolio-count">{group.actions.length}</span></SectionTitle>
-      <div className="table-scroll"><table aria-label={group.title}>
-        <thead><tr><th>Item / area</th><th>Current position</th><th>Next action</th><th>Target date</th></tr></thead>
-        <tbody>{group.actions.map(({row,team,status,next,due})=><tr key={row.id}>
-          <td><a href={`/${team.toLowerCase()}?project=${encodeURIComponent(p.id)}&search=${encodeURIComponent(row.id)}`}>{row.name}<ArrowUpRight size={12}/></a><small>{row.trade}</small></td>
-          <td>{status}</td><td>{next}</td><td>{dateLabel(due||"")}</td>
-        </tr>)}</tbody>
-      </table></div>
-    </section>)}
+    {visible.map(group=><details key={group.title} className="surface next-focus-group">
+      <summary className="section-title next-focus-group-toggle">
+        <span className="next-focus-group-label">{group.title} <span className="portfolio-count">{group.actions.length}</span></span>
+        <ChevronRight size={18} aria-hidden="true"/>
+      </summary>
+      <ul className="next-focus-tasks">
+        {group.actions.map(({row,team,status,next,due})=><li key={row.id}>
+          <details className="next-focus-task">
+            <summary>
+              <ChevronRight size={16} aria-hidden="true"/>
+              <span>{row.name}</span>
+              <small>{row.trade}</small>
+            </summary>
+            <div className="next-focus-task-body">
+              <dl>
+                <div><dt>Current position</dt><dd>{status}</dd></div>
+                <div><dt>Next action</dt><dd>{next}</dd></div>
+                <div><dt>Target date</dt><dd>{dateLabel(due||"")}</dd></div>
+              </dl>
+              <a href={`/${team.toLowerCase()}?project=${encodeURIComponent(p.id)}&search=${encodeURIComponent(row.id)}`}>
+                Open {team} tracker <ArrowUpRight size={14} aria-hidden="true"/>
+              </a>
+            </div>
+          </details>
+        </li>)}
+      </ul>
+    </details>)}
     {!visible.length&&<section className="surface"><Empty/></section>}
   </div>;
 }

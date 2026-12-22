@@ -1,0 +1,14 @@
+.drawing-row-files { display: block; margin-top: 5px; font-size: 12px; color: #2169be; }
+.drawing-row-files:hover { text-decoration: underline; }
+.drawing-files-dialog { margin: auto; width: min(1000px, 96vw); max-height: 92dvh; padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: #fff; color: var(--text); overflow: auto; }
+.drawing-files-dialog::backdrop { background: #15223899; }
+.drawing-files-dialog header, .drawing-file-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.drawing-files-dialog header p, .drawing-file-list small { color: #53647b; font-size: 13px; }
+.drawing-files-upload { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; margin: 16px 0; }
+.drawing-files-upload label { display: grid; gap: 5px; font-size: 13px; }
+.drawing-files-upload input[type="text"], .drawing-files-upload input:not([type]) { width: 100px; }
+.drawing-file-list { list-style: none; padding: 0; margin: 12px 0; }
+.drawing-file-list li { border-top: 1px solid var(--line); padding: 10px 0; }
+.drawing-file-list strong { overflow-wrap: anywhere; }
+.drawing-file-list small { display: block; }
+.drawing-file-actions { display: flex; flex-wrap: wrap; gap: 6px; }

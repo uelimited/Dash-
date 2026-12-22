@@ -12,3 +12,37 @@
 .weekly-previous { margin-top: 20px; }
 .weekly-row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .weekly-row-actions .btn { display: inline-flex; align-items: center; gap: 6px; }
+
+.weekly-toolbar-actions { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; margin-inline-start: auto; }
+.weekly-export [role="status"] { display: block; max-width: 210px; margin-top: 4px; }
+
+.weekly-progress { margin-bottom: 18px; padding: clamp(14px, 3vw, 24px); }
+.weekly-progress-header, .weekly-progress-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.weekly-progress-header { justify-content: space-between; }
+.weekly-progress-header p, .weekly-progress-note { margin: 5px 0 0; font-size: 13px; color: #526982; }
+.weekly-progress-filters label { display: grid; gap: 5px; font-size: 12px; color: #526982; }
+.weekly-progress-filters select { max-width: min(280px, 70vw); }
+.weekly-progress-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 10px; margin: 18px 0; }
+.weekly-progress-totals > div { background: #f5f8fc; border-radius: 8px; padding: 10px 12px; }
+.weekly-progress-totals dt, .weekly-progress-day-detail small { font-size: 12px; color: #526982; }
+.weekly-progress-totals dd { margin: 3px 0 0; font-size: 22px; font-weight: 650; }
+.weekly-progress-legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: #526982; }
+.weekly-progress-legend span::before { display: inline-block; width: 12px; height: 3px; margin-right: 6px; vertical-align: middle; background: #3779cb; content: ""; }
+.weekly-progress-legend span + span::before { background: #12806a; }
+.weekly-progress-chart svg { width: 100%; height: 152px; margin-top: 5px; display: block; }
+.weekly-progress-gridline { stroke: #e4ebf4; vector-effect: non-scaling-stroke; }
+.weekly-progress-chart polyline { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.weekly-progress-planned { stroke: #3779cb; }
+.weekly-progress-completed { stroke: #12806a; }
+.weekly-progress-point { fill: #12806a; }
+.weekly-progress-days { display: flex; justify-content: space-between; }
+.weekly-progress-days button { display: grid; justify-items: center; gap: 2px; padding: 4px; font-size: 11px; color: #526982; border-radius: 5px; }
+.weekly-progress-days button:hover, .weekly-progress-days button[aria-pressed="true"] { background: #e8f1ff; color: #1559a7; }
+.weekly-progress-day-detail { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
+.weekly-progress-day-detail ul { list-style: none; padding: 0; margin: 5px 0 0; }
+.weekly-progress-day-detail li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px 12px; padding: 4px 0; }
+
+.project-heading-meta { display: grid; gap: 8px; justify-items: end; }
+.weekly-heading-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.weekly-heading-tabs [aria-current="page"] { color: #1559a7; background: #e8f1ff; }
+.weekly-progress-days:has(> :only-child) { justify-content: center; }

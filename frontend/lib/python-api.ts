@@ -1,5 +1,3 @@
-import { gzip } from 'node:zlib';
-import { promisify } from 'node:util';
 import { authorizeHostedRequest, hostedAccessEnabled } from '@/lib/hosted-access';
 import { isLocalRequest } from '@/lib/local-request';
 
@@ -11,41 +9,7 @@ function acceptsGzip(request: Request) {
   });
 }
 
-type InitialWorkspace = {
-  bytes: ArrayBuffer;
-  compressed: ArrayBuffer;
-  headers: Headers;
-};
-
-const gzipWorkspace = promisify(gzip);
-let initialWorkspace: Promise<InitialWorkspace | null> | undefined;
-
-function loadInitialWorkspace(endpoint: URL, headers: Headers) {
-  if (initialWorkspace) return initialWorkspace;
-  const pending = (async () => {
-    const upstream = await fetch(endpoint, {
-      headers, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(55_000),
-    });
-    if (upstream.status !== 200) {
-      await upstream.body?.cancel();
-      return null;
-    }
-    const bytes = await upstream.arrayBuffer();
-    const compressed = Uint8Array.from(await gzipWorkspace(Buffer.from(bytes))).buffer;
-    return { bytes, compressed, headers: upstream.headers };
-  })();
-  initialWorkspace = pending;
-  const clear = () => {
-    if (initialWorkspace === pending) initialWorkspace = undefined;
-  };
-  void pending.then(snapshot => {
-    if (snapshot) setTimeout(clear, 1000).unref();
-    else clear();
-  }, clear);
-  return pending;
-}
-
-export async function forwardToPython(request: Request, route: 'workspace' | 'tds-import' | 'project-documents' | 'employee-directory' | `trackers/${'tds' | 'procurement' | 'drawing' | 'wms'}`) {
+export async function forwardToPython(request: Request, route: 'workspace' | 'tds-import' | 'project-documents' | 'drawing-files' | 'employee-directory' | `trackers/${'tds' | 'procurement' | 'drawing' | 'wms'}`) {
   const error = (message: string, status: number) => Response.json({ error: message }, {
     status, headers: { 'Cache-Control': 'private, no-store' },
   });
@@ -61,7 +25,6 @@ export async function forwardToPython(request: Request, route: 'workspace' | 'td
     const value = request.headers.get(key);
     if (value !== null) headers.set(key, value);
   }
-  const tracker = route.startsWith('trackers/');
   let body: Uint8Array<ArrayBuffer> | undefined;
   if (request.method !== 'GET' && (route !== 'project-documents' || request.method !== 'DELETE')) {
     const reader = request.body?.getReader();
@@ -102,27 +65,9 @@ export async function forwardToPython(request: Request, route: 'workspace' | 'td
       endpoint = new URL(`http://127.0.0.1:${port}/api/${route}`);
     }
     endpoint.search = new URL(request.url).search;
-    // The initial workspace is identical for all authorized Dash users.
-    if (route === 'workspace' && request.method === 'GET' && endpoint.search === '?initial=1') {
-      const snapshot = await loadInitialWorkspace(endpoint, headers);
-      if (snapshot) {
-        const responseHeaders = new Headers({
-          'Cache-Control': 'private, no-store',
-          'Content-Type': snapshot.headers.get('content-type') ?? 'application/json; charset=utf-8',
-          'X-Content-Type-Options': 'nosniff',
-          Vary: 'Accept-Encoding',
-        });
-        const compressed = acceptsGzip(request);
-        if (compressed) responseHeaders.set('Content-Encoding', 'gzip');
-        return new Response(compressed ? snapshot.compressed : snapshot.bytes, { headers: responseHeaders });
-      }
-    }
     const upstream = await fetch(endpoint, {
       method: request.method, headers, body, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(55_000),
     });
-    if (request.method !== 'GET' && (route === 'workspace' || tracker || route === 'tds-import')) {
-      initialWorkspace = undefined;
-    }
     const responseHeaders = new Headers();
     for (const key of ['cache-control', 'content-type', 'content-disposition', 'x-content-type-options']) {
       const value = upstream.headers.get(key);
@@ -138,9 +83,6 @@ export async function forwardToPython(request: Request, route: 'workspace' | 'td
     }
     return new Response(responseBody, { status: upstream.status, headers: responseHeaders });
   } catch {
-    if (request.method !== 'GET' && (route === 'workspace' || tracker || route === 'tds-import')) {
-      initialWorkspace = undefined;
-    }
     return error('The Python backend is unavailable.', 503);
   }
 }

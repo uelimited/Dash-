@@ -46,6 +46,24 @@ export async function authorizeHostedRequest(request: Request): Promise<Response
     return new Response('Request origin is not allowed.', { status: 403, headers });
   }
 
+  if (await hasHostedOwnerAccess(request) || await matchesCredentials(request, username, password)) return null;
+
+  return new Response('Sign in to Dash.', {
+    status: 401,
+    headers: { ...headers, 'WWW-Authenticate': 'Basic realm="Dash", charset="UTF-8"' },
+  });
+}
+
+export async function hasHostedOwnerAccess(request: Request): Promise<boolean> {
+  const username = process.env.DASH_OWNER_USERNAME;
+  const password = process.env.DASH_OWNER_PASSWORD;
+  if (!hostedAccessEnabled() || !username || username.includes(':') ||
+      username === process.env.DASH_AUTH_USERNAME || !password || password.length < 16 ||
+      password === process.env.DASH_AUTH_PASSWORD) return false;
+  return matchesCredentials(request, username, password);
+}
+
+async function matchesCredentials(request: Request, username: string, password: string): Promise<boolean> {
   const authorization = request.headers.get('authorization');
   if (authorization?.startsWith('Basic ')) {
     try {
@@ -62,14 +80,11 @@ export async function authorizeHostedRequest(request: Request): Promise<Response
       for (let index = 0; index < target.length; index++) {
         difference |= actual[index] ^ target[index];
       }
-      if (difference === 0) return null;
+      if (difference === 0) return true;
     } catch {
       // Invalid credentials receive the same challenge as missing credentials.
     }
   }
 
-  return new Response('Sign in to Dash.', {
-    status: 401,
-    headers: { ...headers, 'WWW-Authenticate': 'Basic realm="Dash", charset="UTF-8"' },
-  });
+  return false;
 }

@@ -1,5 +1,5 @@
+import { readFileSync } from "node:fs";
 import updates from "@/data/register-updates.json";
-import projectUpdates from "@/data/project-updates.json";
 import { Workspace, Project, Row } from "./project";
 import { equalValue, OWNED_FIELDS, RegisterSection, sectionLabel } from "./register-schema";
 export { SHARED_FIELDS, OWNED_FIELDS } from "./register-schema";
@@ -55,10 +55,17 @@ export function applyBatches(project: Project, batches: SourceUpdate[]): Project
 }
 
 export type ProjectUpdate = SourceUpdate & {projectId:string};
+// project-updates.json is about 1 MB and only needed when a workspace is first set up, so it is read on
+// demand instead of being parsed whenever this module loads. Server-side (domain worker) use only.
+let projectUpdatesCache:ProjectUpdate[]|undefined;
+function loadProjectUpdates():ProjectUpdate[] {
+  projectUpdatesCache ??= JSON.parse(readFileSync(new URL("../data/project-updates.json", import.meta.url), "utf8")) as ProjectUpdate[];
+  return projectUpdatesCache;
+}
 export function applyProjectUpdates(workspace:Workspace, batches:ProjectUpdate[]):Workspace {
   return {projects:workspace.projects.map(p=>{const scoped=batches.filter(batch=>batch.projectId===p.id);return scoped.length?applyBatches(p,scoped):p;})};
 }
 export function applyRegisterUpdates(workspace:Workspace):Workspace {
   const legacy={projects:workspace.projects.map(p => p.id === updates.projectId ? applyBatches(p,updates.batches as SourceUpdate[]) : p)};
-  return applyProjectUpdates(legacy,projectUpdates as ProjectUpdate[]);
+  return applyProjectUpdates(legacy,loadProjectUpdates());
 }

@@ -8,11 +8,33 @@ import {dateLabel} from '@/lib/project';
 import {workspaceRequest} from '@/lib/local-workspace';
 import {indiaToday,overdue,delayRequired,shiftDay,weekStart,weekLabel,targetWeek,visibleInWeek,targetCategories,weeklyTargetCategory,weeklyTrackerRows,targetRegisterRule,targetRegisterRows,procurementStageAtLeast,type TargetCategory,type MonthlyTask,type Proof} from '@/lib/monthly';
 import {registerDateTargets} from '@/lib/register-date-targets';
+import PlannedProgress from "./planned-progress";
+import TrackerExcel from "@/sidebar/trackers/shared/tracker-excel";
 import type {PageProps} from '@/sidebar/page-navigation';
+
+const exportColumns = [
+  { key: "week", label: "Week of" },
+  { key: "category", label: "Category" },
+  { key: "name", label: "Task" },
+  { key: "trade", label: "Trade" },
+  { key: "location", label: "Location" },
+  { key: "manager", label: "Assignee" },
+  { key: "assigneeEmail", label: "Assignee email" },
+  { key: "start", label: "Start date" },
+  { key: "originalDue", label: "Original due date" },
+  { key: "due", label: "Due date" },
+  { key: "target", label: "Target quantity" },
+  { key: "done", label: "Completed quantity" },
+  { key: "unit", label: "Unit" },
+  { key: "status", label: "Status" },
+  { key: "source", label: "Source" },
+];
 
 function WeeklyTargetsPage({p}:PageProps){
   const canEdit=true;
- const requestedWeek = useSearchParams().get("week");
+ const searchParams = useSearchParams();
+ const requestedWeek = searchParams.get("week");
+ const showPlan = searchParams.get("tab") === "plan";
  const [today,setToday]=useState(indiaToday),[week,setWeek]=useState(() => weekStart(requestedWeek && /^\d{4}-\d{2}-\d{2}$/.test(requestedWeek) && Number.isFinite(Date.parse(requestedWeek)) ? requestedWeek : indiaToday())),[manager,setManager]=useState('All managers'),[filter,setFilter]=useState('All work'),[search,setSearch]=useState('');
  const [selection,setSelection]=useState<MonthlyTask|null>(null),[mode,setMode]=useState(''),[draft,setDraft]=useState<any>({}),[proof,setProof]=useState<Proof[]>([]),[link,setLink]=useState(''),[busy,setBusy]=useState(false),[reading,setReading]=useState(false),[error,setError]=useState('');
  const dialog=useRef<HTMLDialogElement>(null);
@@ -120,6 +142,9 @@ function WeeklyTargetsPage({p}:PageProps){
  if(saved)open('details',saved);else setMode('');}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
  async function remove(t:MonthlyTask){if(busy||!window.confirm(`Delete “${t.name}” and its target history? The tracker row will be kept.`))return;setBusy(true);setError('');try{const r=await workspaceRequest({method:'DELETE',body:JSON.stringify({projectId:p.id,section:'monthly',id:t.id,expected:t})});const d=await r.json();if(!r.ok)throw Error(d.error);setMode('');}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
  const orderedTasks=useMemo(()=>[...tasks].sort((a,b)=>a.due.localeCompare(b.due)||a.name.localeCompare(b.name)),[tasks]);
+ const exportRows=useMemo(()=>orderedTasks
+  .map(task=>({...task,week:targetWeek(task),category:weeklyTargetCategory(task.category),source:task.automatic?'From register':'Manual'}))
+  .sort((a,b)=>a.week.localeCompare(b.week)||targetCategories.indexOf(a.category)-targetCategories.indexOf(b.category)),[orderedTasks]);
  const weekly=orderedTasks.filter(t=>visibleInWeek(t,week));
  const matches=(t:MonthlyTask)=>(manager==='All managers'||t.manager===manager)
   &&(!search.trim()||`${t.name} ${t.location} ${t.trade}`.toLowerCase().includes(search.trim().toLowerCase()))
@@ -169,10 +194,15 @@ function WeeklyTargetsPage({p}:PageProps){
    <button className="btn" type="button" onClick={()=>setWeek(value=>shiftDay(value,-7))}>Previous week</button>
    <label>Week of <input aria-label="Week of" type="date" value={week} onChange={e=>{if(e.target.value)setWeek(weekStart(e.target.value));}}/></label>
    <button className="btn" type="button" onClick={()=>setWeek(value=>shiftDay(value,7))}>Next week</button>
-   <button className="btn primary weekly-set" type="button" onClick={()=>open('create')}><Plus size={15}/>Set target</button>
+   <div className="weekly-toolbar-actions">
+    <TrackerExcel name={p.code+"-weekly-targets"} worksheetName="Weekly Targets"
+      className="weekly-export" columns={exportColumns} rows={exportRows}/>
+    <button className="btn primary weekly-set" type="button" onClick={()=>open('create')}><Plus size={15}/>Set target</button>
+   </div>
   </div>
-  <div className="stock-filters weekly-global-filters"><input aria-label="Search assigned work" placeholder="Search work or location" value={search} onChange={e=>setSearch(e.target.value)}/><select aria-label="Project manager" value={manager} onChange={e=>setManager(e.target.value)}><option>All managers</option>{[...new Set(tasks.map(t=>t.manager))].sort().map(n=><option key={n}>{n}</option>)}</select><select aria-label="Work status" value={filter} onChange={e=>setFilter(e.target.value)}>{['All work','Not started','In progress','Blocked','Submitted for review','Completed','Overdue','Delay report required'].map(s=><option key={s}>{s}</option>)}</select></div>
   {!mode&&error&&<p role="alert" className="form-error">{error}</p>}
+  {showPlan ? <PlannedProgress tasks={tasks} week={week} today={today}/> : <>
+  <div className="stock-filters weekly-global-filters"><input aria-label="Search assigned work" placeholder="Search work or location" value={search} onChange={e=>setSearch(e.target.value)}/><select aria-label="Project manager" value={manager} onChange={e=>setManager(e.target.value)}><option>All managers</option>{[...new Set(tasks.map(t=>t.manager))].sort().map(n=><option key={n}>{n}</option>)}</select><select aria-label="Work status" value={filter} onChange={e=>setFilter(e.target.value)}>{['All work','Not started','In progress','Blocked','Submitted for review','Completed','Overdue','Delay report required'].map(s=><option key={s}>{s}</option>)}</select></div>
   <details className="surface weekly-week" key={week} open>
    <summary><CalendarDays size={18}/><div><h2>{week===weekStart(today)?'Current week':'Selected week'}</h2><span>{weekLabel(week)}</span></div><span>{currentRows.length} targets</span><ChevronDown size={17}/></summary>
    {checklist(currentRows,week,true)}
@@ -192,6 +222,7 @@ function WeeklyTargetsPage({p}:PageProps){
    </details>;
   })}
   {!previousWeeks.length&&<p className="weekly-no-targets">No targets from previous weeks.</p>}
+  </>}
  <dialog ref={dialog} className="monthly-dialog" onCancel={e=>{e.preventDefault();if(!busy&&!reading)setMode('');}}><div className="stock-editor-heading"><div><p>{p.name}</p><h2>{mode==='create'?'Set weekly target':mode==='edit'?(selection&&savedIds.has(selection.id)?'Edit target':'Set weekly target'):mode==='details'?selection?.name:mode==='progress'?'Update progress':mode==='delay'?'Report delay':'Planning review'}</h2></div><button aria-label="Close target editor" disabled={busy||reading} onClick={()=>setMode('')}><X size={20}/></button></div>
  {mode==='details'&&selection?<><div className="monthly-detail"><p><b>{selection.manager}</b> · {selection.trade} · {selection.location||'No location'}</p>{selection.assigneeEmail&&<p>{selection.assigneeEmail}</p>}<p>{weeklyTargetCategory(selection.category)} · Week of {targetWeek(selection)} · Start: {selection.start}</p><p>Due: <b>{selection.due}</b> · Original deadline: {selection.originalDue}</p><p>Progress: <b>{selection.done} / {selection.target} {selection.unit}</b></p><p>{caption(selection)}{selection.status==='Completed'?' · Locked':''}</p>{selection.registerLink&&<p>{targetRegisterRule(selection.category)?.label}: {linkedRegister(selection)?.row?.name??'Row unavailable'} → {selection.registerLink.status}</p>}{selection.delay&&<div className="monthly-access"><b>Delay report · {selection.delay.decision}</b><p>{selection.delay.reason}</p><p>Help required: {selection.delay.help}</p><p>Proposed date: {selection.delay.proposed}</p></div>}</div>{canEdit&&<div className="monthly-buttons">
  {selection.status!=='Completed'&&<button type="button" className="btn primary" onClick={()=>open('edit',selection)}>Edit target</button>}

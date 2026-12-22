@@ -41,10 +41,10 @@ export type FlatConfig={
 type Pop={key:string;itemId:string;anchor:DOMRect};
 const ALL_DONE="__done";
 const plural=(label:string)=>{const w=label.toLowerCase();return w.endsWith("y")?w.slice(0,-1)+"ies":w.endsWith("s")?w:w+"s";};
-type Row={item:FlatItem;v:FlatValues;n:string|number};
+type Row={item:FlatItem;v:FlatValues;n:number};
 const toInput=(fields:FlatField[],i:FlatItem):FlatValues=>Object.fromEntries(fields.map(f=>[f.key,i[f.key]]));
 
-export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig;projectId:string;onBack?:()=>void}){
+export default function FlatTracker({config,projectId,onBack,rowTools}:{config:FlatConfig;projectId:string;onBack?:()=>void;rowTools?:(id:string,title:string)=>ReactNode}){
   const canEdit=true;
   const {fields,api}=config;
   const fieldOf=useCallback((key:string)=>fields.find(f=>f.key===key)!,[fields]);
@@ -111,15 +111,14 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
   const serviceOptions=[...new Set([...(servicePick?.options??[]),...items.map(item=>String(item[config.lead.service]??"")).filter(Boolean)])];
   itemsRef.current=items;
   const asOf=today();
-  // S. No. is the row's place in the sheet, so it always runs 1, 2, 3 … with no gaps after a delete.
   const rows=useMemo<Row[]>(()=>{
     const ordered=items.map(item=>({item,v:drafts[item.id]??toInput(fields,item)}));
-    if(config.groupByService&&!Object.keys(data?.serials??{}).length){
+    if(config.groupByService&&!items.some(item=>item.sourceSerial!==undefined)){
       const service=config.lead.service;
       ordered.sort((a,b)=>String(a.v[service]??"").localeCompare(String(b.v[service]??"")));
     }
-    return ordered.map((row,index)=>({...row,n:data?.serials?.[row.item.id]??index+1}));
-  },[items,drafts,fields,config.groupByService,config.lead.service,data?.serials]);
+    return ordered.map((row,index)=>({...row,n:row.item.sourceSerial??index+1}));
+  },[items,drafts,fields,config.groupByService,config.lead.service]);
   const statList=config.stats.filter((s):s is Exclude<FlatStat,"gap">=>s!=="gap");
   const activeStat=statList.find(s=>s.label===stat);
   const matches=(v:FlatValues)=>{
@@ -265,7 +264,7 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
                   <td className="tdt-c-sno tdt-sticky"><div className="tdt-sno"><span>{r.n}</span>{canEdit&&<span className="tdt-row-actions">
                     <button onClick={()=>setEditing({item:r.item,input:r.v})} aria-label={`Edit ${config.docOf(r.v)}`} title="Edit all fields"><Pencil size={12}/></button></span>}</div></td>
                   <td className="tdt-c-svc tdt-sticky"><span className="tdt-svc">{String(r.v[svc.key]??"")}</span></td>
-                  <td className="tdt-c-desc tdt-sticky"><Clamp title={config.docOf(r.v)} lines={2}>{String(r.v[title.key]??"")}</Clamp></td>
+                  <td className="tdt-c-desc tdt-sticky"><Clamp title={config.docOf(r.v)} lines={2}>{String(r.v[title.key]??"")}</Clamp>{rowTools?.(r.item.id,String(r.v[title.key]??""))}</td>
                   {config.columns.map(c=>cell(c,r))}
                 </tr>;
               })}
@@ -273,12 +272,7 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
           </table>
           {!shown.length&&<div className="tdt-none">{items.length ? "No items match these filters." : config.emptyTitle}</div>}
         </div>
-        <TrackerExcel name={data.project?.code + " - " + config.heading} columns={fields.filter(f=>!config.hidden?.includes(f.key))} rows={items}
-          importer={canEdit&&config.api==="/api/trackers/wms" ? {
-            parse: row=>validateFlat(fields,row,"method statement"),
-            save: async item=>{await send("POST",{projectId,item});},
-            refresh: load,
-          } : undefined}/>
+        <TrackerExcel name={data.project?.code + " - " + config.heading} columns={fields.filter(f=>!config.hidden?.includes(f.key))} rows={items}/>
       </section>
     </div>
 
