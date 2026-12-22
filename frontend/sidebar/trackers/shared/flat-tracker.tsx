@@ -118,7 +118,7 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
       const service=config.lead.service;
       ordered.sort((a,b)=>String(a.v[service]??"").localeCompare(String(b.v[service]??"")));
     }
-    return ordered.map((row,index)=>({...row,n:data?.serials?.[row.item.id]??index+1}));
+    return ordered.map((row,index)=>({...row,n:index+1}));
   },[items,drafts,fields,config.groupByService,config.lead.service,data?.serials]);
   const statList=config.stats.filter((s):s is Exclude<FlatStat,"gap">=>s!=="gap");
   const activeStat=statList.find(s=>s.label===stat);
@@ -273,12 +273,7 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
           </table>
           {!shown.length&&<div className="tdt-none">{items.length ? "No items match these filters." : config.emptyTitle}</div>}
         </div>
-        <TrackerExcel name={data.project?.code + " - " + config.heading} columns={fields.filter(f=>!config.hidden?.includes(f.key))} rows={items}
-          importer={canEdit&&config.api==="/api/trackers/wms" ? {
-            parse: row=>validateFlat(fields,row,"method statement"),
-            save: async item=>{await send("POST",{projectId,item});},
-            refresh: load,
-          } : undefined}/>
+        <TrackerExcel name={data.project?.code + " - " + config.heading} columns={fields.filter(f=>!config.hidden?.includes(f.key))} rows={items}/>
       </section>
     </div>
 

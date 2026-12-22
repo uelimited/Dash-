@@ -98,7 +98,7 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
   const serviceOptions=[...new Set([...TDS_SERVICES,...items.map(item=>item.service)])];
   itemsRef.current=items;
   // S. No. is the row's place in the sheet, so it always runs 1, 2, 3 … and closes up after a delete.
-  const rows=useMemo(()=>items.map((item,i)=>({item,v:drafts[item.id]??toInput(item),n:data?.serials?.[item.id]??i+1})),[items,drafts,data?.serials]);
+  const rows=useMemo(()=>items.map((item,i)=>({item,v:drafts[item.id]??toInput(item),n:i+1})),[items,drafts]);
   const columnGroups = [
     {name:"Material",span:5},{name:"Priority",span:3},
     {name:"TDS submissions",span:5},{name:"Procurement",span:2},{name:"Remarks",span:1},
@@ -230,8 +230,8 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
               <tr className="prt-cols">
               <th className="tdt-c-sno tdt-sticky">S. No.</th><th className="tdt-c-svc tdt-sticky">Service</th><th className="tdt-c-desc tdt-sticky">Description</th>
               <th className="tdt-c-doc">Document No.</th><th>Quantity</th><th>Unit</th><th className="tdt-c-makes">Tender Makes</th><th className="tdt-c-makes">Final Make</th>
-              <th>Installation Priority</th><th>Priority</th><th>Lead Time (Days)</th><th className="tdt-c-status">Latest Status</th><th className="tdt-c-dates">Target Date</th><th className="tdt-c-dates">Latest Submission Date</th>
-              <th className="tdt-c-dates">Reply Date</th><th className="tdt-c-comment">Comment</th>
+              <th>Installation Priority</th><th>Priority</th><th>Lead Time (Days)</th><th className="tdt-c-status">Latest Status</th><th className="tdt-c-dates">Latest Submission Date</th>
+              <th className="tdt-c-dates">Reply Date</th><th className="tdt-c-dates">Target Date</th><th className="tdt-c-comment">Comment</th>
              <th>PO Status</th><th className="tdt-c-dates">PO Reply Date</th><th className="tdt-c-comment">Remarks</th>
             </tr></thead>
             <tbody>
@@ -254,12 +254,6 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
                   <td className="tdt-num">{v.leadTimeDays??""}</td>
                   <td className={`tdt-edit${dirtyField(item,v,x=>latestStatus(x))}`}><Drop canEdit={canEdit} props={trigger("status",item,`Set latest status for ${v.documentNo}`)}><Status value={s}/></Drop></td>
 
-                  <td className={`tdt-c-dates tdt-edit${dirtyField(item,v,x=>latestRevision(x)?.targetDate)}${canEdit?" tdt-fill":""}`}>
-                    {canEdit?<DateCellButton value={targetDate} label={`Set target date for ${v.documentNo}`}
-                      onPick={date=>mutate(item)(x=>setRevision(x,latestRevision(x)?.revision??0,{targetDate:date}))}>
-                      {fmtDate(targetDate)||"—"}
-                    </DateCellButton>:fmtDate(targetDate)||"—"}
-                  </td>
                   {(["submissionDate","replyDate"] as const).map(key=>{
                     const list=[...withLatest(v)].sort((a,b)=>a.revision-b.revision),last=list.at(-1)?.revision;
                     return <td key={key} className={`tdt-c-dates tdt-edit${dirtyField(item,v,x=>x.revisions.map(r=>r[key]))}`}>
@@ -270,6 +264,12 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
                           key==="replyDate"?setRevision(x,latestRevision(x)?.revision??0,{replyDate:date}):addSubmissionDate(x,date))}/>}
                       </div></td>;
                   })}
+                  <td className={`tdt-c-dates tdt-edit${dirtyField(item,v,x=>latestRevision(x)?.targetDate)}${canEdit?" tdt-fill":""}`}>
+                    {canEdit?<DateCellButton value={targetDate} label={`Set target date for ${v.documentNo}`}
+                      onPick={date=>mutate(item)(x=>setRevision(x,latestRevision(x)?.revision??0,{targetDate:date}))}>
+                      {fmtDate(targetDate)||"—"}
+                    </DateCellButton>:fmtDate(targetDate)||"—"}
+                  </td>
                   <td className={`tdt-c-comment tdt-edit${dirtyField(item,v,x=>x.revisions.map(r=>r.comment))}`}>
                     <div className="tdt-iconcell">
                       <RevList list={comments.filter(r=>r.comment.trim()).map(r=>({n:r.revision,text:r.comment}))}

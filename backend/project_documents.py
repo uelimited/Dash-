@@ -58,8 +58,10 @@ def document_request(method, project, document_id, filename, content=None, folde
             db.execute('DELETE FROM dash_records WHERE project_id=? AND register_name IN (?,?) AND id=?',
                        (project, METADATA, CONTENT, document_id))
             return {'deleted': document_id}
+        # One row holding the whole file (up to ~13 MB as base64): not stall-timed, since a single row
+        # cannot report progress and a slow link may legitimately take longer than the limit.
         file_row = db.execute('SELECT record_data FROM dash_records WHERE project_id=? AND register_name=? AND id=?',
-                              (project, CONTENT, document_id)).fetchone()
+                              (project, CONTENT, document_id), watch=False).fetchone()
         if not file_row:
             raise DocumentError('Document file is unavailable.', 404)
         try:

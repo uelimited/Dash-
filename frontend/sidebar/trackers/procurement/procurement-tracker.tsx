@@ -142,7 +142,7 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
   itemsRef.current=items;
   const tds=data?.tds??{};
   // S. No. is the row's place in the sheet, so it always runs 1, 2, 3 … and closes up after a delete.
-  const rows=useMemo<Row[]>(()=>items.map((item,i)=>({item,v:drafts[item.id]??toInput(item),n:data?.serials?.[item.id]??i+1})),[items,drafts,data?.serials]);
+  const rows=useMemo<Row[]>(()=>items.map((item,i)=>({item,v:drafts[item.id]??toInput(item),n:i+1})),[items,drafts]);
   const asOf=today();
   const counts=useMemo(()=>countItems(rows.map(r=>r.v),asOf),[rows,asOf]);
   const matches=(v:ProcItemInput)=>{

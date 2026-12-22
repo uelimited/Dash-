@@ -1,9 +1,26 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
 import ts from 'typescript';
 
 const frontend = fileURLToPath(new URL('../', import.meta.url));
+// Transpiled output is cached on disk (keyed by source + TypeScript version), so a restarted worker
+// skips the compile step. node_modules/.cache is git-ignored.
+const cacheDir = path.join(frontend, 'node_modules/.cache/dash-domain');
+try { mkdirSync(cacheDir, { recursive: true }); } catch { /* caching is optional */ }
+
+function transpile(fileName) {
+  const source = readFileSync(fileName, 'utf8');
+  const key = createHash('sha1').update(ts.version).update('\0').update(fileName).update('\0').update(source).digest('hex');
+  const cached = path.join(cacheDir, key + '.js');
+  try { return readFileSync(cached, 'utf8'); } catch { /* not cached yet */ }
+  const output = ts.transpileModule(source, {
+    fileName, compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
+  }).outputText;
+  try { writeFileSync(cached, output); } catch { /* caching is optional */ }
+  return output;
+}
 
 export function resolve(specifier, context, nextResolve) {
   if (specifier.startsWith('@/') || specifier.startsWith('.')) {
@@ -25,11 +42,7 @@ export function resolve(specifier, context, nextResolve) {
 
 export function load(url, context, nextLoad) {
   if (/\.tsx?$/.test(url) && url.startsWith('file:')) {
-    const fileName = fileURLToPath(url);
-    const source = ts.transpileModule(readFileSync(fileName, 'utf8'), {
-      fileName, compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
-    }).outputText;
-    return { format: 'module', source, shortCircuit: true };
+    return { format: 'module', source: transpile(fileURLToPath(url)), shortCircuit: true };
   }
   return nextLoad(url, context);
 }

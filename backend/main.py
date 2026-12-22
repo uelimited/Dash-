@@ -5,15 +5,18 @@ import json
 import logging
 import os
 import re
-import subprocess
+import time
 from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Lock, Thread
 from urllib.parse import parse_qs, quote, urlsplit
 
-from database import ROOT, decode, encode, read_workspace, save_workspace, transaction
-from postgres import postgres_pool
+import domain_worker
+from database import (ROOT, decode, encode, project_fingerprint, quick_project_fingerprint, read_project, read_workspace,
+                      save_workspace, transaction)
+from postgres import ConnectionLost, postgres_pool, postgres_quick_read
 from project_documents import DocumentError, MAX_DOCUMENT, document_request
+from timing import record, timed
 
 XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 MAX_JSON = 20 * 1024 * 1024
@@ -33,12 +36,10 @@ class RequestError(Exception):
 def rules(action, **payload):
     # Reuse the same register validation and spreadsheet parsing used by the frontend.
     # The worker receives values only. It has no HTTP or database responsibilities.
-    result = subprocess.run(
-        [os.environ.get('DASH_NODE_EXECUTABLE', 'node'), str(ROOT / 'frontend/scripts/domain-worker.mjs')],
-        input=encode({'action': action, **payload}), encoding='utf-8', capture_output=True, timeout=40,
-        cwd=ROOT, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), check=True,
-    )
-    output = json.loads(result.stdout)
+    # It is a long-lived Node process (see domain_worker.py), so no start-up cost per call.
+    with timed('rules', action=action) as info:
+        output = domain_worker.call({'action': action, **payload})
+        info['failed'] = 'error' in output
     if 'error' in output:
         raise RequestError(output['error'], output['status'])
     return output['result']
@@ -66,6 +67,8 @@ def read_current_workspace(db, known_version):
 
 def warm_workspace():
     try:
+        # Start the Node workers and load their modules while the workspace is read from the database.
+        Thread(target=domain_worker.warm_up, daemon=True).start()
         workspace_request('GET')
     except Exception as error:
         logging.warning('Dash workspace warmup failed (%s)', getattr(error, 'sqlstate', None) or type(error).__name__)
@@ -76,6 +79,17 @@ def workspace_request(method, payload=None, known_version=None, initial=False):
         with _workspace_snapshot_lock:
             if _workspace_snapshot is not None:
                 return _workspace_snapshot
+    if method == 'GET':
+        with _workspace_snapshot_lock:
+            cached = _workspace_snapshot
+        if cached is not None or known_version is not None:
+            # The browser polls every ~15 s. Checking the version is a single statement, so it runs in one
+            # round trip instead of a full transaction (begin, query, commit).
+            current = postgres_quick_read('SELECT version FROM dash_workspace WHERE id=1')[0]['version']
+            if current == known_version:
+                return None
+            if cached is not None and cached['version'] == current:
+                return cached
     with transaction(method != 'GET') as db:
         if method == 'GET':
             return read_current_workspace(db, known_version)
@@ -88,25 +102,51 @@ def workspace_request(method, payload=None, known_version=None, initial=False):
     return remember_workspace(saved)
 
 
+# Which stored register each tracker reads (see shivam-trackers.ts: items / design / wms).
+TRACKER_REGISTER = {'tds': 'items', 'procurement': 'items', 'drawing': 'design', 'wms': 'wms'}
+
+
+def tracker_read(kind, project_id):
+    """Serve a tracker GET from one project's rows only, cached per project.
+
+    The cache key is a fingerprint of this project's stored rows, computed by Postgres. A cache hit
+    therefore transfers a few bytes instead of the project's rows, and edits to other projects never
+    invalidate it.
+    """
+    key = (kind, project_id)
+    registers = (TRACKER_REGISTER[kind],)
+    with _tracker_snapshot_lock:
+        cached = _tracker_snapshots.get(key)
+    if cached is not None:
+        # Cache check in a single round trip; no transaction needed for one statement.
+        fingerprint = quick_project_fingerprint(project_id, registers)
+        if fingerprint is None:
+            raise RequestError('Project not found.', 404)
+        if cached[0] == fingerprint:
+            record('tracker.cache', time.perf_counter(), kind=kind, hit=True)
+            return cached[1]
+    # Miss: one read-only REPEATABLE READ transaction, so the fingerprint and the rows come from the same snapshot.
+    with transaction() as db:
+        fingerprint = project_fingerprint(db, project_id, registers)
+        if fingerprint is None:
+            raise RequestError('Project not found.', 404)
+        project = read_project(db, project_id, registers)
+    if project is None:
+        raise RequestError('Project not found.', 404)
+    response = rules('shivam-tracker', workspace={'projects': [project], 'productivity': []}, kind=kind,
+                     projectId=project_id, method='GET', input=None)['response']
+    with _tracker_snapshot_lock:
+        if key not in _tracker_snapshots and len(_tracker_snapshots) >= 64:
+            _tracker_snapshots.pop(next(iter(_tracker_snapshots)))
+        _tracker_snapshots[key] = (fingerprint, response)
+    return response
+
+
 def shivam_tracker_request(kind, project_id, method, payload=None):
-    with transaction(method != 'GET') as db:
-        state = read_current_workspace(db, None) if method == 'GET' else read_workspace(db)
-        if method == 'GET':
-            key = (kind, project_id)
-            version = state['version']
-            with _tracker_snapshot_lock:
-                cached = _tracker_snapshots.get(key)
-                if cached is not None and cached[0] == version:
-                    return cached[1]
-            response = rules('shivam-tracker', workspace=state['workspace'], kind=kind, projectId=project_id,
-                             method=method, input=payload)['response']
-            with _tracker_snapshot_lock:
-                previous = _tracker_snapshots.get(key)
-                if previous is None or previous[0] <= version:
-                    if key not in _tracker_snapshots and len(_tracker_snapshots) >= 32:
-                        _tracker_snapshots.pop(next(iter(_tracker_snapshots)))
-                    _tracker_snapshots[key] = (version, response)
-            return response
+    if method == 'GET':
+        return tracker_read(kind, project_id)
+    with transaction(True) as db:
+        state = read_workspace(db)
         result = rules('shivam-tracker', workspace=state['workspace'], kind=kind, projectId=project_id,
                        method=method, input=payload)
         workspace = result['workspace']
@@ -151,6 +191,9 @@ class Handler(BaseHTTPRequestHandler):
         self.connection.settimeout(50)
 
     def send_data(self, status, data, content_type='application/json; charset=utf-8', headers=None):
+        # One line per request: total server time and response size (compare with the browser's network tab).
+        record(f'{self.command} {urlsplit(self.path).path}', getattr(self, '_started', time.perf_counter()),
+               status=status, bytes=len(data))
         self.send_response(status)
         self.send_header('Content-Type', content_type)
         self.send_header('Content-Length', str(len(data)))
@@ -188,6 +231,19 @@ class Handler(BaseHTTPRequestHandler):
         return urlsplit(self.path)
 
     def handle_api(self):
+        self._started = time.perf_counter()
+        # A GET that loses its database connection mid-request is run once more on a fresh connection.
+        # Reads have no side effects and GET bodies are never read, so the retry is safe. Writes are not
+        # retried: the server may already have committed them.
+        if self.command == 'GET':
+            try:
+                self.handle_api_once(retry_lost=True)
+                return
+            except ConnectionLost:
+                logging.warning('Dash database connection lost during GET %s; retrying once', urlsplit(self.path).path)
+        self.handle_api_once(retry_lost=False)
+
+    def handle_api_once(self, retry_lost):
         try:
             route = self.request_route()
             if route.path == '/health' and self.command == 'GET':
@@ -255,6 +311,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(400, {'error': 'The request contains invalid JSON.'})
         except (BrokenPipeError, ConnectionResetError):
             pass
+        except ConnectionLost:
+            if retry_lost:
+                raise
+            logging.error('Dash backend request failed (database connection lost)')
+            self.send_json(503, {'error': 'Project records are temporarily unavailable. Please try again.'})
         except Exception as error:
             logging.error('Dash backend request failed (%s)', getattr(error, 'sqlstate', None) or type(error).__name__)
             self.send_json(503, {'error': 'Project records are temporarily unavailable. Please try again.'})
@@ -283,16 +344,17 @@ class Handler(BaseHTTPRequestHandler):
             file_id = query.get('file', [''])[0]
             with transaction() as db:
                 if not file_id:
-                    postgres = getattr(db, 'storage', None) == 'supabase'
-                    entry = "record_data::jsonb->'entry'" if postgres else "json_extract(record_data,'$.entry')"
-                    imported = "record_data::jsonb->'entry'->>'importedAt'" if postgres else "json_extract(record_data,'$.entry.importedAt')"
-                    rows = db.execute(f"""SELECT {entry} AS entry FROM dash_records
+                    # Dash stores data only in Supabase Postgres. (The old SQLite json_extract branch was always
+                    # chosen here, because the database object has no 'storage' attribute, so this list failed.)
+                    # Only the small 'entry' part is returned; the stored workbook (base64) stays on the server.
+                    rows = db.execute("""SELECT record_data::jsonb->'entry' AS entry FROM dash_records
                         WHERE project_id=? AND register_name='tds-import'
-                        ORDER BY {imported} DESC,id DESC""", (project,))
+                        ORDER BY record_data::jsonb->'entry'->>'importedAt' DESC, id DESC""", (project,))
                     result = [decode(row['entry']) for row in rows]
                 else:
+                    # One row holding a whole stored workbook: not stall-timed (see project_documents.py).
                     row = db.execute("SELECT record_data FROM dash_records WHERE project_id=? AND register_name='tds-import' AND id=?",
-                                     (project, file_id)).fetchone()
+                                     (project, file_id), watch=False).fetchone()
                     if not row:
                         raise RequestError('Workbook not found.', 404)
                     archive = decode(row['record_data'])

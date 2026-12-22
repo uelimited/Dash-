@@ -5,7 +5,6 @@ import {inRegister,Project,Row,STAGES,TDS,approved,money,pct,dateLabel} from "@/
 import {colors,tdsColors,tdsNames,stageColors,tradeColor} from "@/lib/chart-palette";
 import {TrackerFilters,TrackerSection,defaultTrackerFilters,filterTracker,trackerSummary,WORK_STAGES,BUDGET_FILTERS,isActiveCondition,trackerDisplayColumns,trackerFilterColumns,trackerWorkbookLayout} from "@/lib/tracker";
 import TrackerTable from "./tracker-table";
-import TdsImport from "./tds-import";
 import {workspaceRequest} from "@/lib/local-workspace";
 import TrackerColumnFilters from "./tracker-column-filters";
 
@@ -39,7 +38,7 @@ export default function RegisterDashboard({project:p,workspaceVersion,section,fi
     }
   }
   const layout=trackerWorkbookLayout(p,section);
-  const workbook=!!layout?.columns.length;
+  const workbook=false; // fixed default table format; uploaded workbook layouts are never shown
   const workbookView=workbook&&useWorkbook;
   const materialLabel=workbookView?layout!.materialLabel:"Material / package";
   const columns=useMemo(()=>trackerDisplayColumns(p,section,workbookView),[layout,section,workbookView]);
@@ -104,7 +103,6 @@ export default function RegisterDashboard({project:p,workspaceVersion,section,fi
       {activeFilters.length>0&&<div className="tracker-active-filters">{activeFilters.map(([key,value,empty])=><button key={key} onClick={()=>change({[key]:empty})} aria-label={`Remove ${key} filter: ${value}`}>{key==="search"?`Search: ${value}`:value}<X size={11}/></button>)}</div>}
       <TrackerTable rows={rows} section={section} columns={columns} materialLabel={materialLabel} workbookView={workbookView} projectCode={p.code} onDetail={onDetail} onEdit={onEdit} onReset={clear}/>
       {canEdit&&<div className="tds-import-toolbar">
-        <TdsImport projectId={p.id}/>
         {(tableCount>0||deleting)&&<button type="button" className="btn danger" disabled={deleting} onClick={()=>void deleteTable()}>
           <Trash2 size={14} aria-hidden="true"/>{deleting?"Deleting…":"Delete table"}
         </button>}
