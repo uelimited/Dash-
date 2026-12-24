@@ -13,6 +13,7 @@ import domain_worker
 from database import (ROOT, decode, encode, project_fingerprint, quick_project_fingerprint, read_project, read_workspace,
                       save_workspace, transaction)
 from postgres import ConnectionLost, postgres_pool, postgres_quick_read
+from drawing_files import DrawingFileError, drawing_file_request
 from project_documents import DocumentError, MAX_DOCUMENT, document_request
 from timing import record, timed
 
@@ -256,6 +257,13 @@ class Handler(BaseHTTPRequestHandler):
                 with transaction() as db:
                     row = db.execute('SELECT email, display_name FROM employee_directory WHERE email=?', (email,)).fetchone()
                 self.send_json(200, {'person': dict(row) if row else None})
+            elif route.path == '/api/drawing-files' and self.command in ('GET', 'POST'):
+                query = parse_qs(route.query)
+                project, drawing, file_id, action = [query.get(key, [''])[0] for key in ('project', 'drawing', 'file', 'action')]
+                if self.command == 'POST' and self.headers.get_content_type() != 'application/json':
+                    raise RequestError('Expected JSON.')
+                data = json.loads(self.read_body(8192)) if self.command == 'POST' else None
+                self.send_json(200, drawing_file_request(self.command, project, drawing, file_id, action, data))
             elif route.path == '/api/project-documents' and self.command in ('GET', 'POST', 'DELETE'):
                 self.documents_api(parse_qs(route.query))
             elif re.fullmatch(r'/api/trackers/(tds|procurement|drawing|wms)', route.path):
@@ -271,7 +279,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(200, shivam_tracker_request(kind, project_id, self.command, payload))
             else:
                 raise RequestError('Not found.', 404)
-        except (RequestError, DocumentError) as error:
+        except (RequestError, DocumentError, DrawingFileError) as error:
             self.send_json(error.status, {'error': str(error)})
         except (UnicodeError, json.JSONDecodeError):
             self.send_json(400, {'error': 'The request contains invalid JSON.'})

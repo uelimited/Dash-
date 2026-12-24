@@ -1,3 +1,4 @@
+import {styleExcelSheet} from "./excel-style";
 import {trackerValue, type TrackerColumn, type TrackerSection} from "./tracker";
 import type {Row} from "./project";
 
@@ -36,10 +37,8 @@ export async function buildTrackerExcel(rows:Row[],columns:TrackerColumn[],secti
   ];
   if(workbookView)sheet.addRow(["Dash Workbook Columns","",...columns.map(column=>column.group)]);
   sheet.addRow(["#",materialLabel,...columns.map(column=>column.label)]);
-  sheet.getRow(headerRow).font={bold:true,color:{argb:"FFFFFFFF"}};
-  sheet.getRow(headerRow).fill={type:"pattern",pattern:"solid",fgColor:{argb:"FF25476D"}};
   rows.forEach((row,index)=>sheet.addRow([index+1,String(row.name??""),...columns.map(column=>excelValue(row,column))]));
-  sheet.autoFilter={from:{row:headerRow,column:1},to:{row:headerRow,column:columns.length+2}};
+  styleExcelSheet(sheet,headerRow,["","",...columns.map(column=>column.group)]);
   return workbook.xlsx.writeBuffer();
 }
 

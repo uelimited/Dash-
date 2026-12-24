@@ -43,7 +43,7 @@ const plural=(label:string)=>{const w=label.toLowerCase();return w.endsWith("y")
 type Row={item:FlatItem;v:FlatValues;n:number};
 const toInput=(fields:FlatField[],i:FlatItem):FlatValues=>Object.fromEntries(fields.map(f=>[f.key,i[f.key]]));
 
-export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig;projectId:string;onBack?:()=>void}){
+export default function FlatTracker({config,projectId,onBack,rowTools}:{config:FlatConfig;projectId:string;onBack?:()=>void;rowTools?:(id:string,title:string)=>ReactNode}){
   const canEdit=true;
   const {fields,api}=config;
   const fieldOf=useCallback((key:string)=>fields.find(f=>f.key===key)!,[fields]);
@@ -267,7 +267,7 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
                   <td className="tdt-c-sno tdt-sticky"><div className="tdt-sno"><span>{r.n}</span>{canEdit&&<span className="tdt-row-actions">
                     <button onClick={()=>setEditing({item:r.item,input:r.v})} aria-label={`Edit ${config.docOf(r.v)}`} title="Edit all fields"><Pencil size={12}/></button></span>}</div></td>
                   <td className="tdt-c-svc tdt-sticky"><span className="tdt-svc">{String(r.v[svc.key]??"")}</span></td>
-                  <td className="tdt-c-desc tdt-sticky"><Clamp title={config.docOf(r.v)} lines={2}>{String(r.v[title.key]??"")}</Clamp></td>
+                  <td className="tdt-c-desc tdt-sticky"><Clamp title={config.docOf(r.v)} lines={2}>{String(r.v[title.key]??"")}</Clamp>{rowTools?.(r.item.id,String(r.v[title.key]??""))}</td>
                   {config.columns.map(c=>cell(c,r))}
                 </tr>;
               })}

@@ -13,3 +13,9 @@ Start both services with `npm run dev` and open http://127.0.0.1:3000. Use `npm 
 - `Database/supabase.sql` defines the Supabase workspace schema.
 
 Use **Delete project** from a project card or **Project details**. Confirmation deletes the project, its registers, and archived workbooks together. Productivity entries keep their historical project names.
+
+## Drawing revision storage
+
+Set `SUPABASE_URL` and a server-only `SUPABASE_STORAGE_SECRET_KEY` in the Python backend environment. The URL must be for the same project as the database connection. The backend uses the existing project access checks and creates the private `dash-drawing-files` bucket on the first upload if needed. Keep the Storage key out of frontend settings and Git.
+
+Open **Drawing files** on a saved Design tracker row. Each upload gets its own revision entry. DWG, DXF, RVT, and PDF are accepted up to 50 MB, subject to the project's Storage limits. DWG, DXF, and PDF can be previewed in Dash. All supported formats can be downloaded as originals.

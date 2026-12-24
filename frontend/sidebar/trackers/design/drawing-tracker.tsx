@@ -1,4 +1,6 @@
 "use client";
+import { useState } from "react";
+import DrawingFiles from "./drawing-files";
 import FlatTracker,{type FlatConfig} from "@/sidebar/trackers/shared/flat-tracker";
 import {fmtDate,today} from "@/sidebar/trackers/shared/sheet-ui";
 import type {FlatValues} from "@/sidebar/trackers/shared/flat";
@@ -112,5 +114,11 @@ export const DRAWING_CONFIG:FlatConfig={
 
 /** Drawing tracker for one dashboard project (Trackers → Drawing). */
 export default function DrawingTracker({projectId,onBack}:{projectId:string;onBack?:()=>void}){
-  return <FlatTracker config={DRAWING_CONFIG} projectId={projectId} onBack={onBack}/>;
+  const [drawing, setDrawing] = useState<{id:string;title:string}|null>(null);
+  return <>
+    <FlatTracker config={DRAWING_CONFIG} projectId={projectId} onBack={onBack} rowTools={(id,title)=>
+      <button type="button" className="drawing-row-files" aria-label={`Drawing files for ${title}`} onClick={()=>setDrawing({id,title})}>Drawing files</button>
+    }/>
+    {drawing && <DrawingFiles key={drawing.id} projectId={projectId} drawing={drawing} onClose={()=>setDrawing(null)}/>}
+  </>;
 }

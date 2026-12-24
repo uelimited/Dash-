@@ -164,8 +164,9 @@ export function shivamTracker(workspace: Workspace, kind: unknown, projectId: st
     const section = kind === 'drawing' ? 'design' : kind;
     const orderKey = `order:${section}`;
     const serialKey = `serial:${section}`;
-    const ordered = records.filter(relevant).sort((a,b)=>
-      (a.workbookCells?.[orderKey] ?? Number.MAX_SAFE_INTEGER) - (b.workbookCells?.[orderKey] ?? Number.MAX_SAFE_INTEGER));
+    // The Excel row order is saved in one of two places, depending on when the row was imported. Prefer the newer one.
+    const place = (row: Row): number => row.trackerSourceOrder?.[kind]?.order ?? row.workbookCells?.[orderKey] ?? Number.MAX_SAFE_INTEGER;
+    const ordered = records.filter(relevant).sort((a, b) => place(a) - place(b));
     const items = ordered.map(view);
     const serials = Object.fromEntries(ordered.flatMap(row=>
       row.workbookCells?.[serialKey] == null ? [] : [[row.id,row.workbookCells[serialKey]]]));
