@@ -29,6 +29,8 @@ const canonicalStages: Record<string, string> = {
 };
 const day = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v)) ? v : null;
 const number = (v: unknown) => v !== '' && v !== null && v !== undefined && Number.isFinite(Number(v)) ? Number(v) : null;
+/** Revision saved on the drawing (R0-R3) when no revision is recorded in the tracker fields yet. */
+const savedRevision = (row: Row) => { const n = /^R([0-3])$/.exec(String(row.revision ?? ''))?.[1]; return n ? Number(n) : 0; };
 const documentNo = (row: Row) => String(row.trackerDocumentNo || row.tdsNo || row.id).slice(0, 100);
 
 function identity(project: Project, row: Row, position: number, values: object) {
@@ -56,9 +58,11 @@ function asTds(project: Project, row: Row, position: number): TdsItem {
 
 function asProcurement(project: Project, row: Row, position: number): ProcItem {
   const extra = row.trackerProcurement ?? {};
-  const lot = { ...newLot(1), requiredQty: number(row.qty), requiredBy: day(row.required),
-    deliveredQty: number(row.delivered), deliveryDate: row.stage === 'Delivered' ? day(row.delivery) : null };
-  const lots = extra.lots ?? (lot.requiredBy || lot.deliveredQty ? [lot] : []);
+  const lot = { ...newLot(1), deliveredQty: number(row.delivered), deliveryDate: row.stage === 'Delivered' ? day(row.delivery) : null };
+  const lots: ProcItem['lots'] = extra.lots ?? (lot.deliveredQty ? [lot] : []);
+  // Older records kept the site's required date on each lot: use the earliest until this row is saved with its own date.
+  const lotRequired = extra.materialRequiredDate === undefined
+    ? lots.flatMap(l => day(l.requiredBy) ? [l.requiredBy as string] : []).sort()[0] : undefined;
   return identity(project, row, position, {
     ...emptyProcurement(), ...extra, service: extra.service ?? serviceForTrade(row.trade) ?? row.trade ?? 'FPS', documentNo: documentNo(row),
     description: row.name, boqQty: row.qty == null ? extra.boqQty ?? '' : String(row.qty), unit: row.unit || '',
@@ -67,6 +71,7 @@ function asProcurement(project: Project, row: Row, position: number): ProcItem {
     priority: row.trackerPriority ?? extra.priority ?? null, leadTimeDays: row.trackerLeadTimeDays ?? extra.leadTimeDays ?? null,
     rfqStatus: extra.rfqStatus ?? (['RFQ sent', 'In negotiation', 'Make final', 'LOI sent', 'PO sent', 'Delivered'].includes(row.stage) ? 'Done' : null),
     rfqTargetDate: day(row.rfqTarget), poTargetDate: day(row.poTarget), poDate: day(row.orderDate),
+    materialRequiredDate: day(row.required) ?? lotRequired ?? null,
     orderType: row.loi && !row.po ? 'LOI' : row.po ? 'PO' : extra.orderType ?? null,
     poNo: row.po || row.loi || '', orderValue: number(row.commitment), remarks: row.procurementNotes ?? extra.remarks ?? '',
     lots, dashStage: row.stage,
@@ -82,13 +87,16 @@ function valuesFor(project: Project, row: Row, position: number, kind: Kind) {
   }
   const extra = row.trackerDrawing ?? {};
   const service = extra.service ?? serviceForTrade(row.trade) ?? row.trade;
-  const latest = latestRev(extra) ?? 0;
+  const latest = latestRev(extra) ?? savedRevision(row);
+  const submitted = day(row.submitted);
   return identity(project, row, position, {
     ...emptyDrawing(), ...extra, service: service || 'MEP (Coordinated)',
     title: row.name, ourDrawingNo: row.drawingNo || '', targetSubmission: day(row.due), remarks: row.notes || '',
-    [`r${latest}Submitted`]: day(row.submitted),
+    [`r${latest}Submitted`]: submitted,
     [`r${latest}Status`]: row.status === 'Revise & resubmit' ? 'Review & Resubmit' :
-      ['Approved', 'Approved with comments', 'Rejected'].includes(row.status) ? tdsStatuses[row.status] : null,
+      ['Approved', 'Approved with comments', 'Rejected'].includes(row.status) ? tdsStatuses[row.status] :
+      // Without a submitted date the sheet cannot work this out, so send it.
+      row.status === 'Under review' && !submitted ? 'Under Review' : null,
   }) as Record<string, unknown> & { id: string; version: number };
 }
 
@@ -107,9 +115,12 @@ function applyValues(project: Project, row: Row, kind: Kind, raw: unknown) {
     const input = validateFlat(DRAWING_FIELDS, raw, 'drawing');
     const rev = latestRev(input);
     const status = drawingStatus(input);
+    // Keep the saved status (also ones the sheet does not list, such as Superseded) unless this edit changes it.
+    const kept = row.status && status === drawingStatus(valuesFor(project, row, 0, 'drawing') as FlatValues) ? row.status : undefined;
     return { ...row, trackerDrawing: input, name: input.title, trade: tradeFor(String(input.service)), drawingNo: input.ourDrawingNo,
       due: input.targetSubmission ?? '', submitted: rev === null ? '' : input[`r${rev}Submitted`] ?? '',
-      status: canonicalTds[status] ?? (status === 'Under Review' ? 'Under review' : 'Not started'), notes: input.remarks };
+      revision: rev === null ? row.revision : `R${rev}`,
+      status: kept ?? canonicalTds[status] ?? (status === 'Under Review' ? 'Under review' : 'Not started'), notes: input.remarks };
   }
   const input = kind === 'tds' ? validateTds(raw) : validateProcurement(raw);
   const quantity = 'quantity' in input ? input.quantity : input.boqQty;
@@ -129,14 +140,13 @@ function applyValues(project: Project, row: Row, kind: Kind, raw: unknown) {
   const stage = derived === 'Not Started' && !row.trackerProcurement && row.stage && row.stage !== 'Not recorded' ? row.stage
     : derived === 'Not Started' && input.rfqStatus === 'Done' ? 'RFQ sent'
     : derived === 'PO / LOI Issued' && input.orderType === 'LOI' ? 'LOI sent' : canonicalStages[derived];
-  const pendingLotDate = input.lots.flatMap(lot => (!lot.deliveryDate && lot.requiredBy) ? [lot.requiredBy] : []).sort()[0];
   const savedDelivery = expectedDelivery(input);
   const oldInput = row.trackerProcurement;
   const keepDelivery = !input.mfgClearanceDate && !(oldInput?.mfgClearanceDate);
   return { ...material, trackerProcurement: input, procurementNotes: input.remarks, stage, vendor: input.vendor, make: input.finalMake,
     rfqTarget: input.rfqTargetDate ?? '', poTarget: input.poTargetDate ?? '', orderDate: input.poDate ?? '', commitment: input.orderValue,
     loi: input.orderType === 'LOI' ? input.poNo : '', po: input.orderType === 'LOI' ? '' : input.poNo,
-    required: pendingLotDate ?? '', delivery: savedDelivery ?? (keepDelivery ? row.delivery ?? '' : ''), delivered: totalDelivered(input) };
+    required: input.materialRequiredDate ?? '', delivery: savedDelivery ?? (keepDelivery ? row.delivery ?? '' : ''), delivered: totalDelivered(input) };
 }
 
 export function shivamTracker(workspace: Workspace, kind: unknown, projectId: string, method: string, input: any) {
@@ -164,18 +174,20 @@ export function shivamTracker(workspace: Workspace, kind: unknown, projectId: st
       return [entry.documentNo, { status: latestStatus(entry), makes: entry.proposedMakes, priority: entry.priority }];
     })) : undefined;
     const procurementMakes = kind === 'tds' ? Object.fromEntries(records.filter(row=>row.make).map(row=>[documentNo(row),row.make])) : undefined;
-    const procurementStatuses = kind === 'tds' ? Object.fromEntries(records.filter(row => inRegister(row, 'procurement')).map(row => [
-      documentNo(row).trim().toLowerCase(), row.stage && !['Not started','Not Started','Not recorded'].includes(row.stage) ? row.stage : 'Pending',
-    ])) : undefined;
-    const procurementReplyDates = kind === 'tds' ? Object.fromEntries(records.filter(row => inRegister(row, 'procurement')).map(row => [
-      documentNo(row).trim().toLowerCase(), day(row.trackerProcurement?.poReplyDate),
-    ])) : undefined;
+    // Per Document No. and per row id: a material in both trackers is one record, even when a Document No. is used twice.
+    const fromProcurement = <T>(value: (row: Row) => T): Record<string, T> | undefined => kind !== 'tds' ? undefined
+      : Object.fromEntries(records.filter(row => inRegister(row, 'procurement')).flatMap(row => [
+        [documentNo(row).trim().toLowerCase(), value(row)], [row.id, value(row)],
+      ]));
+    const procurementStatuses = fromProcurement(row =>
+      row.stage && !['Not started','Not Started','Not recorded'].includes(row.stage) ? row.stage : 'Pending');
+    const procurementReleasedDates = fromProcurement(row => day(row.orderDate));
     const layout = {tds:project.trackerWorkbook,procurement:project.procurementWorkbook,drawing:project.drawingWorkbook,wms:project.wmsWorkbook}[kind];
     const workbook = layout ? {
       columns: layout.columns,
       cells: Object.fromEntries(records.filter(relevant).flatMap(row=>row.workbookCells ? [[row.id,row.workbookCells]] : [])),
     } : undefined;
-    return { response: { project: summary, projects: [summary], items, tds, procurementMakes, procurementStatuses, procurementReplyDates, workbook, serials } };
+    return { response: { project: summary, projects: [summary], items, tds, procurementMakes, procurementStatuses, procurementReleasedDates, workbook, serials } };
   }
   const confirmRow = (change: any) => {
     const index = records.findIndex(row => relevant(row) && row.id === change?.id);

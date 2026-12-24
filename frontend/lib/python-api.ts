@@ -45,7 +45,7 @@ function loadInitialWorkspace(endpoint: URL, headers: Headers) {
   return pending;
 }
 
-export async function forwardToPython(request: Request, route: 'workspace' | 'tds-import' | 'project-documents' | 'employee-directory' | `trackers/${'tds' | 'procurement' | 'drawing' | 'wms'}`) {
+export async function forwardToPython(request: Request, route: 'workspace' | 'project-documents' | 'employee-directory' | `trackers/${'tds' | 'procurement' | 'drawing' | 'wms'}`) {
   const error = (message: string, status: number) => Response.json({ error: message }, {
     status, headers: { 'Cache-Control': 'private, no-store' },
   });
@@ -57,7 +57,7 @@ export async function forwardToPython(request: Request, route: 'workspace' | 'td
   }
 
   const headers = new Headers();
-  for (const key of ['content-type', 'x-dash-request', 'x-dash-preview-digest', 'x-dash-preview-version', 'x-dash-preview-selection']) {
+  for (const key of ['content-type', 'x-dash-request']) {
     const value = request.headers.get(key);
     if (value !== null) headers.set(key, value);
   }
@@ -120,7 +120,7 @@ export async function forwardToPython(request: Request, route: 'workspace' | 'td
     const upstream = await fetch(endpoint, {
       method: request.method, headers, body, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(55_000),
     });
-    if (request.method !== 'GET' && (route === 'workspace' || tracker || route === 'tds-import')) {
+    if (request.method !== 'GET' && (route === 'workspace' || tracker)) {
       initialWorkspace = undefined;
     }
     const responseHeaders = new Headers();
@@ -138,7 +138,7 @@ export async function forwardToPython(request: Request, route: 'workspace' | 'td
     }
     return new Response(responseBody, { status: upstream.status, headers: responseHeaders });
   } catch {
-    if (request.method !== 'GET' && (route === 'workspace' || tracker || route === 'tds-import')) {
+    if (request.method !== 'GET' && (route === 'workspace' || tracker)) {
       initialWorkspace = undefined;
     }
     return error('The Python backend is unavailable.', 503);

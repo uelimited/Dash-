@@ -1,13 +1,12 @@
 "use client";
 import ServicePicker from "./service-picker";
 import TrackerExcel from "./tracker-excel";
-import { validateFlat } from "./flat";
 // Sheet page for flat trackers (Drawing, WMS …). Same look and behaviour as the TDS / Procurement sheets:
 // summary chips, filters, grouped columns, click-anywhere cell editing, Save bar and an add / edit drawer.
 import {useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from "react";
 import {X,Trash2,Pencil,ChevronDown} from "lucide-react";
 import {type FlatField,type FlatItem,type FlatPayload,type FlatValues} from "./flat";
-import {today,fmtDate,same,request,MoreContext,Clamp,Stat,Pick,Popover,Confirm,DateCellButton,Blank,MenuPopover,ValuePopover,SheetToolbar,SheetActions,SheetHeading,SheetColumnLinks,useUndo,useFullScreen,dateMax,draftStep,savedStep} from "./sheet-ui";
+import {today,fmtDate,same,request,MoreContext,Clamp,ClampCell,Stat,Pick,Popover,Confirm,DateCellButton,Blank,MenuPopover,ValuePopover,SheetToolbar,SheetActions,SheetHeading,SheetColumnLinks,useUndo,useFullScreen,dateMax,draftStep,savedStep} from "./sheet-ui";
 import {StatusRing,ServiceBars,type ChartStatus} from "./summary";
 import "./sheet.css";
 import "@/sidebar/trackers/shared/procurement-tracker.css";
@@ -41,7 +40,7 @@ export type FlatConfig={
 type Pop={key:string;itemId:string;anchor:DOMRect};
 const ALL_DONE="__done";
 const plural=(label:string)=>{const w=label.toLowerCase();return w.endsWith("y")?w.slice(0,-1)+"ies":w.endsWith("s")?w:w+"s";};
-type Row={item:FlatItem;v:FlatValues;n:string|number};
+type Row={item:FlatItem;v:FlatValues;n:number};
 const toInput=(fields:FlatField[],i:FlatItem):FlatValues=>Object.fromEntries(fields.map(f=>[f.key,i[f.key]]));
 
 export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig;projectId:string;onBack?:()=>void}){
@@ -112,6 +111,7 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
   itemsRef.current=items;
   const asOf=today();
   // S. No. is the row's place in the sheet, so it always runs 1, 2, 3 … with no gaps after a delete.
+  // Serial numbers saved from an Excel import only tell us to keep the imported row order; they are never shown.
   const rows=useMemo<Row[]>(()=>{
     const ordered=items.map(item=>({item,v:drafts[item.id]??toInput(fields,item)}));
     if(config.groupByService&&!Object.keys(data?.serials??{}).length){
@@ -203,14 +203,16 @@ export default function FlatTracker({config,projectId,onBack}:{config:FlatConfig
     }
     const f=fieldOf(c.key!),value=r.v[f.key];
     const empty=value===null||value===""||value===false;
-    const display=c.show?c.show(r.v):f.kind==="date"?(fmtDate(value as string|null)||"—"):f.kind==="longtext"?<span className="tdt-pre tdt-lines">{String(value??"")}</span>:String(value??"");
+    const display=c.show?c.show(r.v):f.kind==="date"?(fmtDate(value as string|null)||"—"):String(value??"");
     const cls=`${c.cls??""} tdt-edit${isDirty(r,f.key)?" tdt-dirty":""}`;
     // The item's own details (first column group: drawing / method statement) are changed only from the Edit drawer.
-    if(!canEdit||f.group===fields[0].group)return <td key={id} className={c.cls??""}>{empty&&f.kind!=="bool"?<span className="tdt-zero">—</span>:f.kind==="longtext"?<Clamp title={f.label}><span className="tdt-pre">{String(value)}</span></Clamp>:display}</td>;
+    if(!canEdit||f.group===fields[0].group)return <td key={id} className={c.cls??""}>{empty&&f.kind!=="bool"?<span className="tdt-zero">—</span>:typeof display==="string"?<Clamp title={f.label}><span className="tdt-pre">{display}</span></Clamp>:display}</td>;
     const label=`${f.label} · ${config.docOf(r.v)}`;
     const body=empty&&f.kind!=="bool"?<Blank/>:<span>{display}</span>;
     if(f.kind==="date")return <td key={id} className={`${cls} tdt-fill`}><DateCellButton value={value as string|null} max={dateMax(f.label)} label={`Set ${label}`} onPick={d=>setValue(r.item,f.key,d)}>{body}</DateCellButton></td>;
     if(f.kind==="bool")return <td key={id} className={`${cls} tdt-fill`}><button className="tdt-cellbtn" aria-pressed={!!value} aria-label={`${f.label} for ${config.docOf(r.v)}`} onClick={()=>setValue(r.item,f.key,!value)}>{display}</button></td>;
+    if(!empty&&(f.kind==="text"||f.kind==="longtext"))return <ClampCell key={id} className={cls} title={f.label} icon={<Pencil size={12}/>}
+      trigger={{onClick:openPop(f.key,r),"aria-label":`Edit ${label}`,"aria-expanded":pop?.key===f.key&&pop.itemId===r.item.id}}><span className="tdt-pre">{display}</span></ClampCell>;
     return <td key={id} className={`${cls} tdt-fill`}><button className="tdt-cellbtn" data-pop-trigger aria-label={`Edit ${label}`} aria-expanded={pop?.key===f.key&&pop.itemId===r.item.id} onClick={openPop(f.key,r)}>
       {body}{f.kind==="select"?<ChevronDown size={13} className="tdt-cell-hint"/>:<Pencil size={12} className="tdt-cell-hint"/>}</button></td>;
   }

@@ -18,11 +18,11 @@ export const WMS_CONFIG:FlatConfig={
   columns:[
     {group:"Method statement",label:"Document No.",cls:"tdt-c-doc tdt-mono",key:"documentNo"},
     {group:"Method statement",label:"Priority",key:"priority",show:v=>v.priority?<span className={`tdt-prio ${prioTone[v.priority as string]}`}>{v.priority}</span>:null},
-    {group:"Submission",label:"Status",cls:"tdt-c-status",key:"status",show:v=>chip(v.status as string|null)},
     {group:"Submission",label:"Target Date",cls:"prt-c-date",key:"targetDate"},
+    {group:"Submission",label:"Status",cls:"tdt-c-status",key:"status",show:v=>chip(v.status as string|null)},
     {group:"Submission",label:"Submission Date",cls:"prt-c-date",key:"submissionDate"},
-    {group:"Consultant review",label:"Reply Date",cls:"prt-c-date",key:"replyDate"},
-    {group:"Consultant review",label:"Consultant Comments",cls:"tdt-c-comment",key:"consultantComments"},
+    {group:"Submission",label:"Reply Date",cls:"prt-c-date",key:"replyDate"},
+    {group:"Submission",label:"Consultant Comments",cls:"tdt-c-comment",key:"consultantComments"},
     {group:"Remarks",label:"Remarks",cls:"tdt-c-comment",key:"remarks"},
   ],
   stats:[

@@ -1,6 +1,4 @@
 import argparse
-import base64
-import hashlib
 import json
 import logging
 import os
@@ -18,9 +16,7 @@ from postgres import ConnectionLost, postgres_pool, postgres_quick_read
 from project_documents import DocumentError, MAX_DOCUMENT, document_request
 from timing import record, timed
 
-XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 MAX_JSON = 20 * 1024 * 1024
-MAX_WORKBOOK = 5 * 1024 * 1024
 _workspace_snapshot = None
 _workspace_snapshot_lock = Lock()
 _tracker_snapshots = {}
@@ -157,34 +153,6 @@ def shivam_tracker_request(kind, project_id, method, payload=None):
     return {**result['response'], 'saved': remember_workspace(saved)}
 
 
-def workbook_request(project_id, filename, workbook, version, selection, expected_digest):
-    digest = hashlib.sha256(workbook).hexdigest()
-    if expected_digest and digest != expected_digest:
-        raise RequestError('The file changed. Preview it again.', 409)
-    applying = version is not None
-    with transaction() as db:
-        state = read_workspace(db)
-    if applying and version != state['version']:
-        raise RequestError('The workspace changed after your preview. Run the preview again.', 409)
-    content = base64.b64encode(workbook).decode('ascii')
-    result = rules('workbook', saved=state, projectId=project_id, filename=filename, base64=content, selection=selection)
-    if not applying:
-        return {**result, 'digest': digest, 'version': state['version']}
-
-    with transaction(True) as db:
-        current = db.execute('SELECT version FROM dash_workspace WHERE id=1').fetchone()['version']
-        if current != version:
-            raise RequestError('The workspace changed after your preview. Run the preview again.', 409)
-        entry = result['entry']
-        updated = result['workspace']
-        save_workspace(db, state['workspace'], updated)
-        db.execute("INSERT INTO dash_records (project_id,register_name,id,position,record_data) VALUES (?,'tds-import',?,0,?)",
-                   (project_id, entry['id'], encode({'entry': entry, 'base64': content})))
-        db.execute('UPDATE dash_workspace SET version=? WHERE id=1', (version + 1,))
-        saved = {**state, 'workspace': updated, 'version': version + 1}
-    return {'entry': entry, 'saved': remember_workspace(saved)}
-
-
 class Handler(BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
@@ -301,8 +269,6 @@ class Handler(BaseHTTPRequestHandler):
                         raise RequestError('Invalid request.', 403)
                     payload = json.loads(self.read_body(MAX_JSON))
                 self.send_json(200, shivam_tracker_request(kind, project_id, self.command, payload))
-            elif route.path == '/api/tds-import' and self.command in ('GET', 'POST'):
-                self.workbook_api(parse_qs(route.query))
             else:
                 raise RequestError('Not found.', 404)
         except (RequestError, DocumentError) as error:
@@ -335,49 +301,6 @@ class Handler(BaseHTTPRequestHandler):
                            {'Content-Disposition': "attachment; filename*=UTF-8''" + quote(entry['name'], safe='')})
         else:
             self.send_json(201 if self.command == 'POST' else 200, result)
-
-    def workbook_api(self, query):
-        project = query.get('project', [''])[0]
-        if not project or len(project) > 191:
-            raise RequestError('Select a project.')
-        if self.command == 'GET':
-            file_id = query.get('file', [''])[0]
-            with transaction() as db:
-                if not file_id:
-                    # Dash stores data only in Supabase Postgres. (The old SQLite json_extract branch was always
-                    # chosen here, because the database object has no 'storage' attribute, so this list failed.)
-                    # Only the small 'entry' part is returned; the stored workbook (base64) stays on the server.
-                    rows = db.execute("""SELECT record_data::jsonb->'entry' AS entry FROM dash_records
-                        WHERE project_id=? AND register_name='tds-import'
-                        ORDER BY record_data::jsonb->'entry'->>'importedAt' DESC, id DESC""", (project,))
-                    result = [decode(row['entry']) for row in rows]
-                else:
-                    # One row holding a whole stored workbook: not stall-timed (see project_documents.py).
-                    row = db.execute("SELECT record_data FROM dash_records WHERE project_id=? AND register_name='tds-import' AND id=?",
-                                     (project, file_id), watch=False).fetchone()
-                    if not row:
-                        raise RequestError('Workbook not found.', 404)
-                    archive = decode(row['record_data'])
-            if not file_id:
-                self.send_json(200, result)
-            else:
-                filename = quote(archive['entry']['filename'], safe='')
-                self.send_data(200, base64.b64decode(archive['base64']), XLSX,
-                               {'Content-Disposition': "attachment; filename*=UTF-8''" + filename})
-            return
-        if self.headers.get_content_type() != XLSX:
-            raise RequestError('Upload a .xlsx workbook.', 415)
-        filename = query.get('name', [''])[0]
-        if not re.fullmatch(r'[^/\\\x00-\x1f\x7f-\x9f]{1,200}\.xlsx', filename, re.IGNORECASE):
-            raise RequestError('Choose a valid .xlsx filename.')
-        digest = self.headers.get('X-Dash-Preview-Digest')
-        selection = self.headers.get('X-Dash-Preview-Selection')
-        version = self.headers.get('X-Dash-Preview-Version')
-        if any(value is not None for value in (digest, selection, version)):
-            if not re.fullmatch('[0-9a-fA-F]{64}', digest or '') or not re.fullmatch('[01]{1,3000}', selection or '') or not re.fullmatch('[0-9]{1,16}', version or ''):
-                raise RequestError('Preview the workbook before applying it.')
-        result = workbook_request(project, filename, self.read_body(MAX_WORKBOOK), int(version) if version is not None else None, selection, digest)
-        self.send_json(200, result)
 
     do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = handle_api
 

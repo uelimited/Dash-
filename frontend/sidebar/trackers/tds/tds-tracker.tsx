@@ -3,7 +3,7 @@ import ServicePicker from "@/sidebar/trackers/shared/service-picker";
 import TrackerExcel from "@/sidebar/trackers/shared/tracker-excel";
 import type {overviewTrackerScope} from "@/lib/tracker";
 import {useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from "react";
-import {Plus,X,Trash2,Pencil,ChevronDown,ChevronRight,SlidersHorizontal,MessageSquarePlus,Check} from "lucide-react";
+import {Plus,X,Trash2,Pencil,ChevronDown,ChevronRight,Link2,SlidersHorizontal,MessageSquarePlus,Check} from "lucide-react";
 import {tdsColors} from "@/lib/chart-palette";
 import {pct} from "@/lib/project";
 import {TRACKER_STATUS} from "@/sidebar/trackers/shared/tracker-overview-rows";
@@ -11,7 +11,7 @@ import {TDS_FIELDS,TDS_SERVICES,TDS_STATUSES,NOT_SUBMITTED,INSTALLATION_PRIORITI
   latestRevision,latestStatus,countItems,revisionLabel,newRevision,emptyItem,tenderMakeOptions,
   type TdsItem,type TdsItemInput,type TdsPayload,type TdsRevision,type TdsStatus} from "./schema";
 import {FinalMakePicker} from "@/sidebar/trackers/shared/final-make-picker";
-import {today,fmtDate,same,request,MoreContext,Clamp,DatePick,DateCellButton,Stat,Drop,Blank,Pick,Popover,Confirm,SheetToolbar,SheetActions,SheetHeading,SheetColumnLinks,scrollToSheetGroup,useUndo,useFullScreen,draftStep,savedStep} from "@/sidebar/trackers/shared/sheet-ui";
+import {today,fmtDate,same,request,MoreContext,Clamp,ClampCell,DatePick,DateCellButton,Stat,Drop,Blank,Pick,Popover,Confirm,SheetToolbar,SheetActions,SheetHeading,SheetColumnLinks,scrollToSheetGroup,useUndo,useFullScreen,draftStep,savedStep} from "@/sidebar/trackers/shared/sheet-ui";
 import "@/sidebar/trackers/shared/sheet.css";
 import "@/sidebar/trackers/shared/procurement-tracker.css";
 
@@ -81,6 +81,16 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
     }catch(e:any){setError(e.message);}
   },[projectId]);
   useEffect(()=>{void load();},[load]);
+  // PO status and released date are owned by the Procurement tracker: pick up its latest values when this tab regains focus, and every 30 s.
+  useEffect(()=>{
+    const refresh=async()=>{
+      if(document.hidden)return;
+      try{const res=await fetch(`${API}?project=${encodeURIComponent(projectId)}`,{cache:"no-store",credentials:"same-origin"});if(!res.ok)return;
+        const body=await res.json();setData(d=>d&&({...d,procurementStatuses:body.procurementStatuses,procurementReleasedDates:body.procurementReleasedDates}));}catch{}
+    };
+    const timer=setInterval(refresh,30000);window.addEventListener("focus",refresh);
+    return()=>{clearInterval(timer);window.removeEventListener("focus",refresh);};
+  },[projectId]);
   useEffect(()=>{if(message){const t=setTimeout(()=>setMessage(""),3000);return()=>clearTimeout(t);}},[message]);
   const dirty=Object.keys(drafts).length;
   useEffect(()=>{
@@ -230,9 +240,9 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
               <tr className="prt-cols">
               <th className="tdt-c-sno tdt-sticky">S. No.</th><th className="tdt-c-svc tdt-sticky">Service</th><th className="tdt-c-desc tdt-sticky">Description</th>
               <th className="tdt-c-doc">Document No.</th><th>Quantity</th><th>Unit</th><th className="tdt-c-makes">Tender Makes</th><th className="tdt-c-makes">Final Make</th>
-              <th>Installation Priority</th><th>Priority</th><th>Lead Time (Days)</th><th className="tdt-c-status">Latest Status</th><th className="tdt-c-dates">Latest Submission Date</th>
-              <th className="tdt-c-dates">Reply Date</th><th className="tdt-c-dates">Target Date</th><th className="tdt-c-comment">Comment</th>
-             <th>PO Status</th><th className="tdt-c-dates">PO Reply Date</th><th className="tdt-c-comment">Remarks</th>
+              <th>Installation Priority</th><th>Priority</th><th>Lead Time (Days)</th><th className="tdt-c-dates">Target Date</th><th className="tdt-c-status">Latest Status</th><th className="tdt-c-dates">Latest Submission Date</th>
+              <th className="tdt-c-dates">Reply Date</th><th className="tdt-c-comment">Comment</th>
+             <th>PO Status</th><th className="tdt-c-dates">PO Released Date</th><th className="tdt-c-comment">Remarks</th>
             </tr></thead>
             <tbody>
               {shown.map(({item,v,n})=>{
@@ -243,17 +253,24 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
                     <button onClick={()=>setEditing({item,input:v})} aria-label={`Edit ${v.documentNo}`} title="Edit"><Pencil size={12}/></button></span>}</div></td>
                   <td className="tdt-c-svc tdt-sticky">{canEdit?<button type="button" className="tdt-cellbtn" aria-label={`Edit service for ${v.documentNo}`} onClick={()=>setEditing({item,input:v})}><span className="tdt-svc">{v.service}</span></button>:<span className="tdt-svc">{v.service}</span>}</td>
                   <td className="tdt-c-desc tdt-sticky"><div className="tdt-iconcell"><Clamp title={v.documentNo} lines={2}>{v.description}</Clamp>{canEdit&&<button type="button" className="tdt-cellicon" aria-label={`Edit description for ${v.documentNo}`} onClick={()=>setEditing({item,input:v})}><Pencil size={13}/></button>}</div></td>
-                  <td className="tdt-c-doc tdt-mono">{v.documentNo}</td>
+                  <td className="tdt-c-doc tdt-mono"><Clamp title="Document No.">{v.documentNo}</Clamp></td>
                   <td className="tdt-c-qty tdt-num"><Clamp title="Quantity" lines={2}>{v.quantity}</Clamp></td><td>{v.unit}</td>
                   <td className="tdt-c-makes tdt-pre"><Clamp title="Tender makes" lines={2}>{v.tenderMakes}</Clamp></td>
-                  <td className={`tdt-c-makes tdt-edit${dirtyField(item,v,x=>x.finalMake)}${canEdit?" tdt-fill":""}`}>
+                  {v.finalMake&&canEdit?<ClampCell className={`tdt-c-makes tdt-edit${dirtyField(item,v,x=>x.finalMake)}`} title="Final make"
+                    trigger={trigger("makes",item,`Choose final make for ${v.documentNo}`)} icon={<ChevronDown size={13}/>}>{v.finalMake}</ClampCell>
+                  :<td className={`tdt-c-makes tdt-edit${dirtyField(item,v,x=>x.finalMake)}${canEdit?" tdt-fill":""}`}>
                     {canEdit?<button className="tdt-cellbtn" {...trigger("makes",item,`Choose final make for ${v.documentNo}`)}><span>{v.finalMake||<span className="tdt-add">Select make</span>}</span><ChevronDown size={13} className="tdt-cell-hint"/></button>:v.finalMake||"—"}
-                  </td>
+                  </td>}
                   <td>{v.installationPriority??<span className="tdt-zero">—</span>}</td>
                   <td>{v.priority?<span className={`tdt-prio p${v.priority}`}>{v.priority}</span>:<span className="tdt-zero">—</span>}</td>
                   <td className="tdt-num">{v.leadTimeDays??""}</td>
+                  <td className={`tdt-c-dates tdt-edit${dirtyField(item,v,x=>latestRevision(x)?.targetDate)}${canEdit?" tdt-fill":""}`}>
+                    {canEdit?<DateCellButton value={targetDate} label={`Set target date for ${v.documentNo}`}
+                      onPick={date=>mutate(item)(x=>setRevision(x,latestRevision(x)?.revision??0,{targetDate:date}))}>
+                      {fmtDate(targetDate)||"—"}
+                    </DateCellButton>:fmtDate(targetDate)||"—"}
+                  </td>
                   <td className={`tdt-edit${dirtyField(item,v,x=>latestStatus(x))}`}><Drop canEdit={canEdit} props={trigger("status",item,`Set latest status for ${v.documentNo}`)}><Status value={s}/></Drop></td>
-
                   {(["submissionDate","replyDate"] as const).map(key=>{
                     const list=[...withLatest(v)].sort((a,b)=>a.revision-b.revision),last=list.at(-1)?.revision;
                     return <td key={key} className={`tdt-c-dates tdt-edit${dirtyField(item,v,x=>x.revisions.map(r=>r[key]))}`}>
@@ -264,20 +281,15 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
                           key==="replyDate"?setRevision(x,latestRevision(x)?.revision??0,{replyDate:date}):addSubmissionDate(x,date))}/>}
                       </div></td>;
                   })}
-                  <td className={`tdt-c-dates tdt-edit${dirtyField(item,v,x=>latestRevision(x)?.targetDate)}${canEdit?" tdt-fill":""}`}>
-                    {canEdit?<DateCellButton value={targetDate} label={`Set target date for ${v.documentNo}`}
-                      onPick={date=>mutate(item)(x=>setRevision(x,latestRevision(x)?.revision??0,{targetDate:date}))}>
-                      {fmtDate(targetDate)||"—"}
-                    </DateCellButton>:fmtDate(targetDate)||"—"}
-                  </td>
                   <td className={`tdt-c-comment tdt-edit${dirtyField(item,v,x=>x.revisions.map(r=>r.comment))}`}>
                     <div className="tdt-iconcell">
                       <RevList list={comments.filter(r=>r.comment.trim()).map(r=>({n:r.revision,text:r.comment}))}
                         onPick={(n,el)=>openPop("revComment",item,el,n)} label={n=>`${revisionLabel(n)} comment for ${v.documentNo}`}/>
                       {canEdit&&<button className="tdt-cellicon" {...trigger("comment",item,`Comments for ${v.documentNo}`)}><MessageSquarePlus size={14}/></button>}
                     </div></td>
-                  <td>{data?.procurementStatuses?.[v.documentNo.trim().toLowerCase()]??"—"}</td>
-                  <td className="tdt-c-dates">{fmtDate(data?.procurementReplyDates?.[v.documentNo.trim().toLowerCase()]??null)||"—"}</td>
+                  <td><PoStatus value={fromProcurement(data?.procurementStatuses,item)}/></td>
+                  {/* Read live from the Procurement tracker's PO / LOI Released Date; changed only there. */}
+                  <td className="tdt-c-dates" title="PO / LOI Released Date from the Procurement tracker. Update it there."><span className="tdt-linked">{fmtDate(fromProcurement(data?.procurementReleasedDates,item)??null)||"—"}<Link2 size={12} aria-label="Linked to Procurement tracker"/></span></td>
                   <td className={`tdt-c-comment tdt-edit${dirtyField(item,v,x=>x.remarks)}`}>
                     <div className="tdt-iconcell">
                       <Clamp title="Remarks" lines={2}>{v.remarks?<span className="tdt-pre">{v.remarks}</span>:<span className="tdt-zero">—</span>}</Clamp>
@@ -290,10 +302,10 @@ export default function TdsTracker({projectId,onBack,overviewScope}:{projectId:s
           {!shown.length&&<div className="tdt-none">{items.length ? "No submittals match these filters." : "No TDS items yet"}</div>}
         </div>
         <TrackerExcel name={data.project?.code + " - TDS tracker"}
-          columns={[...TDS_FIELDS.filter(f=>f.key!=="proposedMakes"),{key:"targetDate",label:"Target Date"},{key:"revisionHistory",label:"Revision history"},{key:"poStatus",label:"PO Status"},{key:"poReplyDate",label:"PO Reply Date"}]}
+          columns={[...TDS_FIELDS.filter(f=>f.key!=="proposedMakes"),{key:"targetDate",label:"Target Date"},{key:"revisionHistory",label:"Revision history"},{key:"poStatus",label:"PO Status"},{key:"poReleasedDate",label:"PO Released Date"}]}
           rows={items.map(item=>({...item,targetDate:latestRevision(item)?.targetDate,revisionHistory:item.revisions.map(revision=>[
             revisionLabel(revision.revision),revision.targetDate,revision.submissionDate,revision.replyDate,revision.status,revision.comment,
-          ].filter(Boolean).join(" | ")).join("\n"),poStatus:data.procurementStatuses?.[item.documentNo.trim().toLowerCase()],poReplyDate:data.procurementReplyDates?.[item.documentNo.trim().toLowerCase()]}))}/>
+          ].filter(Boolean).join(" | ")).join("\n"),poStatus:fromProcurement(data.procurementStatuses,item),poReleasedDate:fromProcurement(data.procurementReleasedDates,item)}))}/>
       </section>
     </div>
 
@@ -331,23 +343,24 @@ function addSubmissionDate(value:TdsItemInput,date:string):TdsItemInput{
 }
 
 function Status({value}:{value:TdsStatus|null}){return <span className={`tdt-status ${statusClass(value)}`}>{value??NOT_SUBMITTED}</span>;}
+/** Value of the linked procurement row: the same record, else the row with the same Document No. */
+function fromProcurement<T>(values:Record<string,T>|undefined,item:TdsItem):T|undefined{
+  return values&&(item.id in values?values[item.id]:values[item.documentNo.trim().toLowerCase()]);
+}
+/** Procurement stage. Light green once the PO is out (a delivered item has its PO too). */
+function PoStatus({value}:{value?:string}){return value==="PO sent"||value==="Delivered"?<span className="tdt-status ok">{value}</span>:<>{value??"—"}</>;}
 /** Final make chosen in the Procurement tracker (same Document No.). */
 /** R0, R1 … entries. With onPick, each entry is clickable (shows that revision's details). */
 function RevList({list,onPick,label,hideInitialLabel=false}:{hideInitialLabel?:boolean;list:{n:number;text:string;late?:boolean;old?:boolean}[];onPick?:(n:number,el:HTMLElement)=>void;label?:(n:number)=>string}){
-  const [expanded,setExpanded]=useState(false);
   if (!list.length) return <span className="tdt-zero">—</span>;
-  const canExpand=list.length>2||list.some(revision=>revision.text.length>90);
-  const visible=expanded?list:list.slice(0,2);
-  return <div className="tdt-clamp-wrap">
-    <ul className="tdt-revlist">{visible.map(r=>{
-      const text=!expanded&&r.text.length>90?r.text.slice(0,90)+"…":r.text;
+  return <Clamp title="revisions" fade={false}>
+    <ul className="tdt-revlist">{list.map(r=>{
       return <li key={r.n} className={r.late?"late":""}>
-        {onPick?<button type="button" className="tdt-revbtn" data-pop-trigger aria-label={label?.(r.n)} onClick={e=>onPick(r.n,e.currentTarget)}>{(!hideInitialLabel||r.n!==0)&&<b>{revisionLabel(r.n)}</b>}<span>{text}</span></button>
-          :<>{(!hideInitialLabel||r.n!==0)&&<b>{revisionLabel(r.n)}</b>}<span>{text}</span></>}
+        {onPick?<button type="button" className="tdt-revbtn" data-pop-trigger aria-label={label?.(r.n)} onClick={e=>onPick(r.n,e.currentTarget)}>{(!hideInitialLabel||r.n!==0)&&<b>{revisionLabel(r.n)}</b>}<span>{r.text}</span></button>
+          :<>{(!hideInitialLabel||r.n!==0)&&<b>{revisionLabel(r.n)}</b>}<span>{r.text}</span></>}
       </li>;
     })}</ul>
-    {canExpand&&<button type="button" className="tdt-more" aria-expanded={expanded} onClick={()=>setExpanded(value=>!value)}>{expanded?"View less":"View more"}</button>}
-  </div>;
+  </Clamp>;
 }
 function CellPopover({pop,item,value,mutate,canEdit,onClose}:{pop:Pop;item:TdsItem;value:TdsItemInput;mutate:Mutate;canEdit:boolean;onClose:()=>void}){
   const latest=latestRevision(value)?.revision??0;

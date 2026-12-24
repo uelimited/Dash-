@@ -109,7 +109,7 @@ button.tdt-stat{cursor:pointer}button.tdt-stat:hover{filter:brightness(.97)}
 .tdt-clamp-wrap{min-width:0;flex:1}
 .tdt-clamp{overflow:hidden;line-height:1.5}
 .tdt-clamp.cut{-webkit-mask-image:linear-gradient(#000 70%,transparent);mask-image:linear-gradient(#000 70%,transparent)}
-.tdt-more{background:none;border:0;padding:2px 0 0;font:inherit;font-size:11px;font-weight:600;color:#2f6fc2;cursor:pointer}
+.tdt-more{background:none;border:0;padding:2px 0 0;font:inherit;font-size:11px;line-height:1.3;font-weight:600;color:#2f6fc2;cursor:pointer}
 .tdt-more:hover{text-decoration:underline}
 .tdt-more-body{white-space:pre-line;font-size:13px;line-height:1.6;color:#2f3d52;padding:0 4px 4px}
 .tdt-more-body .tdt-revlist{gap:8px}
@@ -131,7 +131,12 @@ button.tdt-stat{cursor:pointer}button.tdt-stat:hover{filter:brightness(.97)}
 .tdt-datecell input{position:absolute;left:0;right:0;bottom:0;height:1px;width:100%;opacity:0;pointer-events:none;border:0;padding:0}
 .tdt-blank{display:block;width:100%;min-width:48px;height:20px;border:1px dashed #d3dcea;border-radius:5px;background:#fcfdff}
 .tdt-fill:hover .tdt-blank{border-color:#9db8de;background:#fff}
-.tdt-lines{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;line-height:1.5}
+/* Editable text cell with "View more" (ClampCell): the whole cell is the click target. */
+.tdt-sheet td.tdt-clampcell{position:relative;padding:8px 18px;cursor:pointer}
+.tdt-sheet tbody tr td.tdt-clampcell:hover{box-shadow:inset 0 0 0 1px #b9cdea;background:#f7faff}
+.tdt-sheet tbody tr td.tdt-clampcell.tdt-dirty{box-shadow:inset 3px 0 0 #3c78d8}
+.tdt-hintbtn{position:absolute;right:3px;top:50%;margin-top:-8px;padding:2px;border:0;background:none;color:#2f6fc2;opacity:0;cursor:pointer}
+.tdt-clampcell:hover .tdt-hintbtn,.tdt-hintbtn:focus-visible,.tdt-hintbtn[aria-expanded=true]{opacity:1}
 .tdt-check{display:flex!important;flex-direction:row!important;align-items:center;gap:8px;align-self:end;padding:8px 0}
 .tdt-check input{width:auto!important}
 .tdt-flag{font-size:10px;font-weight:700;letter-spacing:.3px;color:#b23a2e;background:#fde8e6;border-radius:5px;padding:2px 6px}
@@ -243,11 +248,11 @@ fieldset:disabled input,fieldset:disabled select,fieldset:disabled textarea{back
 
 /* ---- Plain sheet: colour only in status columns (Latest Status, Status, Current Stage, TDS Status) ---- */
 .tdt-sheet .tdt-svc{background:none;color:#111827;padding:0;font-weight:600}
+.tdt-sheet .tdt-svc{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .tdt-sheet .tdt-prio{background:none!important;color:#111827!important;width:auto;height:auto;font-weight:600}
 .tdt-sheet .tdt-makes span{background:#f3f4f6;color:#111827}
 .tdt-sheet .prt-fix,.tdt-sheet .prt-cmp{background:none!important;color:#111827!important;padding:0;font-weight:500}
 .tdt-sheet .prt-late,.tdt-sheet .tdt-revlist li.late span{color:inherit;font-weight:inherit}
-.tdt-sheet .prt-pct i,.tdt-sheet .prt-pct i.full{background:#9ca3af}
 .prt-sheet thead tr.prt-groups th.prt-g{background:#f5f7fb!important;color:#5c6a80!important}
 /* Revision labels R0, R1 … : silver tag, dark text; the dates / comments next to them in dark text. */
 .tdt-revlist b,.tdt-revtag{background:#dfe3e8;color:#111827}
@@ -273,7 +278,7 @@ fieldset:disabled input,fieldset:disabled select,fieldset:disabled textarea{back
 .tdt-sheet .tdt-c-desc.tdt-fill>.tdt-cellbtn{justify-content:flex-start;text-align:left;padding-left:10px}
 .tdt-fill .tdt-cell-hint{position:absolute;right:5px;top:50%;margin:-6px 0 0}
 .tdt-sheet .tdt-iconcell{justify-content:center;align-items:center}
-.tdt-sheet .tdt-revlist{align-items:center}
+.tdt-sheet .tdt-revlist{align-items:center;gap:0}
 .tdt-sheet .tdt-makes{justify-content:center}
 /* Make chosen in the other tracker (TDS ↔ Procurement), shown under the cell value. */
 .tdt-linkmake{display:block;margin-top:4px;font-size:10.5px;color:#5b6b82;text-align:center;line-height:1.3}
@@ -313,14 +318,10 @@ fieldset:disabled input,fieldset:disabled select,fieldset:disabled textarea{back
 .table-search input{flex:1;min-width:0;border:0;background:none;box-shadow:none!important;padding:7px 0;font-size:11px;color:#344258}
 .table-search button{display:flex;padding:2px;border:0;background:none;color:#9aa6b7;cursor:pointer}
 
-/* TDS: every row the same height (two lines + "View more"); "View more" opens the rest and the row grows. */
-.tdt-sheet:not(.prt-sheet) tbody td{height:72px}
-
-/* TDS: lighter, smaller "View more / View less". */
-.tdt-sheet:not(.prt-sheet) .tdt-more{font-size:9.5px;font-weight:500;color:#7fb0e6;padding-top:1px}
-.tdt-sheet:not(.prt-sheet) .tdt-more:hover{color:#4f8fd6}
-/* TDS date cells: a little space between the date and "View more". */
-.tdt-sheet:not(.prt-sheet) .tdt-c-dates .tdt-more{margin-top:6px}
+/* All trackers: every row and header the same height. Longer text is behind "View more" (Clamp in sheet-ui.tsx);
+   only a row the user opens grows. */
+.tdt-sheet tbody td{height:72px}
+.tdt-sheet thead tr.prt-cols th{height:60px}
 
 /* ---- Full-screen table (the ⤢ button next to Add / Undo) ---- */
 .tdt-register.tdt-full{position:fixed;inset:0;z-index:45;margin:0;border-radius:0;display:flex;flex-direction:column}

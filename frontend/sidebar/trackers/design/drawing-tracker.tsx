@@ -23,7 +23,8 @@ const LAST_REV=REVISIONS[REVISIONS.length-1];
 const writeRev=(v:FlatValues)=>{
   const n=latestRev(v);
   if(n===null)return 0;
-  return sentBack(v,n)&&n<LAST_REV?n+1:n;
+  // A status without its date: the picked date belongs to that same revision.
+  return v[`r${n}Submitted`]&&sentBack(v,n)&&n<LAST_REV?n+1:n;
 };
 /**
  * Status picked in the sheet, written to the latest revision.
@@ -34,7 +35,7 @@ const writeRev=(v:FlatValues)=>{
 const setSheetStatus=(v:FlatValues,s:string|null):FlatValues=>{
   const n=latestRev(v);
   if(!s||s===PENDING)return n===null?v:{...v,[`r${n}Submitted`]:null,[`r${n}Status`]:null};
-  const status=s===UNDER_REVIEW?null:s;
+  const status=s===UNDER_REVIEW&&(n===null||v[`r${n}Submitted`])?null:s;
   if(n===null)return {...v,r0Submitted:today(),r0Status:status};
   if(s===UNDER_REVIEW&&sentBack(v,n)&&n<LAST_REV)return {...v,[`r${n+1}Submitted`]:today(),[`r${n+1}Status`]:null};
   return {...v,[`r${n}Status`]:status};
@@ -55,22 +56,18 @@ export const DRAWING_CONFIG:FlatConfig={
     {group:"GFC drawing received from client",label:"Ref. Drawing No.",cls:"tdt-c-doc tdt-mono",key:"refDrawingNo"},
     {group:"GFC drawing received from client",label:"Ref. Rev",key:"refRev"},
     {group:"GFC drawing received from client",label:"Received",cls:"prt-c-date",key:"receivedDate"},
-    {group:"GFC drawing received from client",label:"Submitted No. (In)",cls:"prt-c-no tdt-mono",key:"transmittalIn"},
+    {group:"GFC drawing received from client",label:"Workflow Number",cls:"prt-c-no tdt-mono",key:"transmittalIn"},
     {group:"Converted to Model",label:"Converted to Model",cls:"prt-c-fix",key:"lodConvert"},
     {group:"Converted to Model",label:"Model Target Date",cls:"prt-c-date",key:"lodTarget"},
     {group:"Converted to Model",label:"Submitted Date",cls:"prt-c-date",key:"lodSubmitted"},
     {group:"Converted to Model",label:"Latest Status",cls:"tdt-c-status",key:"lodStatus",show:v=>chip(v.lodStatus as string|null)},
-    {group:"Our shop drawing",label:"Our Drawing No.",cls:"tdt-c-doc tdt-mono",key:"ourDrawingNo"},
     {group:"Our shop drawing",label:"Submission Target Date",cls:"prt-c-date",key:"targetSubmission"},
     {group:"Our shop drawing",label:"Submitted Date",cls:"prt-c-date",calc:v=>{const d=submittedDate(v);return d?<span className="dwg-sub"><b className="tdt-revtag">R{latestRev(v)}</b>{fmtDate(d)}</span>:null;},
       edit:{kind:"date",label:"Submitted Date",get:submittedDate,set:(v,d)=>({...v,[`r${writeRev(v)}Submitted`]:d})}},
     {group:"Our shop drawing",label:"Submitted Status",cls:"tdt-c-status",calc:v=>chip(latestStatus(v)),
       edit:{kind:"select",label:"Submitted Status",options:SHEET_STATUSES,can:v=>v.drawingType!==REFERENCE_ONLY,
         get:v=>latestStatus(v),set:setSheetStatus}},
-    {group:"Latest status",label:"Latest Rev",calc:v=>{const revision=latestRev(v);return revision===null?null:"R"+revision;}},
-    {group:"Latest status",label:"Latest Status",cls:"tdt-c-status",calc:v=>chip(latestStatus(v))},
-    {group:"Latest status",label:"Days with Consultant",cls:"tdt-num",calc:(v,asOf)=>daysWithConsultant(v,asOf)},
-    {group:"Latest status",label:"Approved Date",cls:"prt-c-date",calc:v=>fmtDate(approvedDate(v))},
+    {group:"Our shop drawing",label:"Our Drawing No.",cls:"tdt-c-doc tdt-mono",key:"ourDrawingNo"},
     {group:"Issue to site",label:"Issued to Site",cls:"prt-c-date",key:"issuedDate"},
     {group:"Issue to site",label:"Hard Copies",cls:"tdt-num",key:"hardCopies"},
     {group:"As-built",label:"As-built Rev",key:"asbuiltRev"},

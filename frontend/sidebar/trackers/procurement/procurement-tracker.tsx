@@ -9,9 +9,9 @@ import {FinalMakePicker} from "@/sidebar/trackers/shared/final-make-picker";
 import {tenderMakeOptions} from "@/sidebar/trackers/tds/schema";
 import {fixChoices} from "@/sidebar/trackers/tds/schema";
 import {PROC_FIELDS,PROC_SECTIONS,PROC_SERVICES,FIXES,STAGES,MAX_LOTS,MILESTONES,fieldOf,lotLabel,newLot,emptyItem,countItems,
-  orderBasis,totalDelivered,balanceQty,deliveryPct,expectedDelivery,stageOf,poOverdue,lotOverdue,deliveryOverdue,
+  orderBasis,totalDelivered,balanceQty,indentBalance,deliveryPct,expectedDelivery,stageOf,poOverdue,deliveryOverdue,
   type ProcItem,type ProcItemInput,type ProcPayload,type ProcFieldKey,type ProcLot,type Stage,type TdsLink} from "./schema";
-import {today,fmtDate,same,request,MoreContext,Clamp,Stat,Pick,Popover,Confirm,DateCellButton,Blank,ValuePopover,SheetToolbar,SheetActions,SheetHeading,SheetColumnLinks,useUndo,useFullScreen,dateMax,draftStep,savedStep} from "@/sidebar/trackers/shared/sheet-ui";
+import {today,fmtDate,same,request,MoreContext,Clamp,ClampCell,Stat,Pick,Popover,Confirm,DateCellButton,Blank,ValuePopover,SheetToolbar,SheetActions,SheetHeading,SheetColumnLinks,useUndo,useFullScreen,dateMax,draftStep,savedStep} from "@/sidebar/trackers/shared/sheet-ui";
 import {StatusRing,ServiceBars,type ChartStatus} from "@/sidebar/trackers/shared/summary";
 import {colors,tdsColors} from "@/lib/chart-palette";
 import "@/sidebar/trackers/shared/sheet.css";
@@ -48,7 +48,7 @@ const stageMatch=(v:ProcItemInput,stage:string)=>stage===ORDERED?isOrdered(v)
   :stage.startsWith("m:")?!!PROGRESS.find(p=>p.key===stage)?.done(v):stageOf(v)===stage;
 /** Column groups that fold into one summary column; click the group header to open them. */
 const FOLDING=["RFQ","Comparison","PO / LOI","Site indent","Manufacturing","Delivery"];
-const FOLD_HINT:Record<string,string>={"RFQ":"Date · status","Comparison":"Date · status","PO / LOI":"Type · no. · date · value","Site indent":"No. · date · qty","Manufacturing":"Clearance · expected","Delivery":"Lots · delivered"};
+const FOLD_HINT:Record<string,string>={"RFQ":"Date · status","Comparison":"Date · status","PO / LOI":"Type · no. · date · value","Site indent":"No. · date · qty · required","Manufacturing":"Clearance · expected","Delivery":"Lots · delivered"};
 /** Service and first fix sent by a click on the project Overview (?trade=FPS&workStage=First fix). */
 function filtersFromLink():Filters{
   if(typeof window==="undefined")return noFilters;
@@ -152,7 +152,7 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
       &&(!filters.fix||v.installationPriority===filters.fix)
       &&(!filters.poLate||poOverdue(v,asOf))
       &&(!filters.deliveryLate||deliveryOverdue(v,asOf))
-      &&(!q||[v.documentNo,v.description,v.tenderMakes,v.finalMake,v.vendor,v.poNo,v.indentNo,v.remarks,...v.lots.map(l=>l.dcNo)].join(" ").toLowerCase().includes(q));
+      &&(!q||[v.documentNo,v.description,v.tenderMakes,v.finalMake,v.poNo,v.indentNo,v.remarks,...v.lots.map(l=>l.dcNo)].join(" ").toLowerCase().includes(q));
   };
   const scopedRows=activeOverviewScope ? rows.filter(row=>activeOverviewScope.ids.has(row.item.id)) : rows;
   const shown=scopedRows.filter(({v})=>matches(v));
@@ -217,60 +217,65 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
     if(!canEdit)return <td key={key} className={tdCls}>{empty?none:display}</td>;
     const body=empty?(f.kind==="date"?none:<Blank/>):<span>{display}</span>;
     if(f.kind==="date")return <td key={key} className={`${tdCls} tdt-fill`}><DateCellButton value={value as string|null} max={dateMax(f.label)} label={`Set ${f.label} for ${r.v.documentNo}`} onPick={d=>mutate(r.item)(v=>({...v,[key]:d}))}>{body}</DateCellButton></td>;
+    if(!empty&&(f.kind==="text"||f.kind==="longtext"))return <ClampCell key={key} className={tdCls} title={f.label} trigger={trigger(key,r.item,`Edit ${f.label} for ${r.v.documentNo}`)} icon={<Pencil size={12}/>}><span className="tdt-pre">{display}</span></ClampCell>;
     return <td key={key} className={`${tdCls} tdt-fill`}><button className="tdt-cellbtn" {...trigger(key,r.item,`Edit ${f.label} for ${r.v.documentNo}`)}>
       {body}{f.kind==="select"?<ChevronDown size={13} className="tdt-cell-hint"/>:<Pencil size={12} className="tdt-cell-hint"/>}</button></td>;
   };
-  const lines=(t:string)=>t&&<span className="tdt-pre tdt-lines">{t}</span>;
   // Material details (shared with TDS) are changed only from the Edit drawer (pencil next to the S. No.), not in the cell.
   const fixed=(key:string,display:ReactNode,cls="")=><td key={key} className={cls}>{display===""||display===null||display===undefined||display===false?none:display}</td>;
+  const calcQty=(key:string,n:number|null,hint:string)=><td key={key} className="tdt-num prt-calc" title={hint}>{n===null?none:fmtQty(n)}</td>;
   const prio=(r:Row)=>r.v.priority??tds[r.v.documentNo]?.priority??null;
 
   // Column groups mirror the Excel tracker. Each column renders its own <td>.
   const columns:{group:string;label:string;cls?:string;cell:(r:Row)=>ReactNode}[]=[
-    {group:"Material",label:"Document No.",cls:"tdt-c-doc",cell:r=><td key="doc" className="tdt-c-doc tdt-mono">{r.v.documentNo}</td>},
+    {group:"Material",label:"Document No.",cls:"tdt-c-doc",cell:r=><td key="doc" className="tdt-c-doc tdt-mono"><Clamp title="Document No.">{r.v.documentNo}</Clamp></td>},
     {group:"Material",label:"Installation Priority",cls:"prt-c-fix",cell:r=>fixed("fix",r.v.installationPriority&&<span className={`prt-fix f${[...FIXES,"Third Fix"].indexOf(r.v.installationPriority)+1}`}>{r.v.installationPriority}</span>,"prt-c-fix")},
     {group:"Material",label:"Priority",cls:"prt-c-prio",cell:r=>{const p=prio(r);return fixed("prio",p&&<span className={`tdt-prio p${p}`}>{p}</span>,"prt-c-prio");}},
     {group:"Material",label:"Lead Time (Days)",cls:"prt-c-lead",cell:r=>fixed("lead",r.v.leadTimeDays,"prt-c-lead tdt-num")},
-    {group:"Material",label:"BOQ Qty",cls:"prt-c-qty",cell:r=>fixed("qty",r.v.boqQty,"prt-c-qty tdt-num")},
+    {group:"Material",label:"BOQ Qty",cls:"prt-c-qty",cell:r=>fixed("qty",r.v.boqQty&&<Clamp title="BOQ Qty">{r.v.boqQty}</Clamp>,"prt-c-qty tdt-num")},
     {group:"Material",label:"Unit",cls:"prt-c-unit",cell:r=>fixed("unit",r.v.unit,"prt-c-unit")},
     {group:"Material",label:"Tender Makes",cls:"tdt-c-makes",cell:r=>fixed("makes",r.v.tenderMakes&&<Clamp title="Tender makes" lines={2}><span className="tdt-pre">{r.v.tenderMakes}</span></Clamp>,"tdt-c-makes")},
     {group:"Material",label:"Final Make",cls:"prt-c-make",cell:r=>{
+      if(r.v.finalMake&&canEdit)return <ClampCell key="fm" className={`prt-c-make tdt-edit${dirtyCls(r,x=>x.finalMake)}`} title="Final make" trigger={trigger("finalMake",r.item,`Choose final make for ${r.v.documentNo}`)} icon={<ChevronDown size={13}/>}><span className="prt-make">{r.v.finalMake}</span></ClampCell>;
       const display=r.v.finalMake?<span className="prt-make">{r.v.finalMake}</span>:canEdit?<span className="tdt-add">Select make</span>:none;
       return <td key="fm" className={`prt-c-make tdt-edit${dirtyCls(r,x=>x.finalMake)}${canEdit?" tdt-fill":""}`}>{canEdit?<button className="tdt-cellbtn" {...trigger("finalMake",r.item,`Choose final make for ${r.v.documentNo}`)}><span>{display}</span><ChevronDown size={13} className="tdt-cell-hint"/></button>:display}</td>;
     }},
-    {group:"Material",label:"Vendor / Supplier",cls:"prt-c-vendor",cell:r=>field(r,"vendor",r.v.vendor,"prt-c-vendor")},
     // Read live from the TDS tracker (latest revision's status, matched by Document No.). Not editable here: change it in the TDS tracker.
     {group:"Material",label:"TDS Status (from TDS)",cls:"prt-c-tds",cell:r=>{const link=tds[r.v.documentNo];
       return <td key="tds" className="prt-c-tds prt-calc" title={link?"Latest status from the TDS tracker. Update it in the TDS tracker.":"No TDS item with this Document No."}>
         {link?<span className="tdt-linked"><span className={`tdt-status ${tdsTone(link.status)}`}>{link.status??"Pending"}</span><Link2 size={12} aria-label="Linked to TDS tracker"/></span>:<span className="tdt-zero">Not in TDS</span>}</td>;}},
     {group:"RFQ",label:"RFQ Target Date",cls:"prt-c-date",cell:r=>field(r,"rfqTargetDate",fmtDate(r.v.rfqTargetDate),"prt-c-date")},
     {group:"RFQ",label:"RFQ Date",cls:"prt-c-date",cell:r=>field(r,"rfqDate",fmtDate(r.v.rfqDate),"prt-c-date")},
-    {group:"RFQ",label:"Quotes Received (Nos)",cell:r=>field(r,"quotesReceived",r.v.quotesReceived,"tdt-num")},
     {group:"RFQ",label:"Status",cls:"prt-c-rfq",cell:r=>field(r,"rfqStatus",r.v.rfqStatus&&<span className={`prt-cmp ${r.v.rfqStatus==="Done"?"ok":"pend"}`}>{r.v.rfqStatus}</span>,"prt-c-rfq")},
     {group:"Comparison",label:"Comparison Target Date",cls:"prt-c-date",cell:r=>field(r,"comparisonTargetDate",fmtDate(r.v.comparisonTargetDate),"prt-c-date")},
     {group:"Comparison",label:"Comparison Date",cls:"prt-c-date",cell:r=>field(r,"comparisonDate",fmtDate(r.v.comparisonDate),"prt-c-date")},
     {group:"Comparison",label:"Status",cls:"prt-c-cmp",cell:r=>field(r,"comparisonStatus",r.v.comparisonStatus&&<span className={`prt-cmp ${r.v.comparisonStatus==="Approved"?"ok":r.v.comparisonStatus==="Sent for Approval"?"sent":"prep"}`}>{r.v.comparisonStatus}</span>,"prt-c-cmp")},
     {group:"PO / LOI",label:"Type",cell:r=>field(r,"orderType",r.v.orderType)},
     {group:"PO / LOI",label:"PO / LOI No.",cls:"prt-c-no",cell:r=>field(r,"poNo",r.v.poNo,"prt-c-no tdt-mono")},
+    {group:"PO / LOI",label:"PO / LOI Released Date",cls:"prt-c-date",cell:r=>field(r,"poDate",fmtDate(r.v.poDate),"prt-c-date")},
     {group:"PO / LOI",label:"PO / LOI Target Date",cls:"prt-c-date",cell:r=>field(r,"poTargetDate",fmtDate(r.v.poTargetDate),"prt-c-date")},
-    {group:"PO / LOI",label:"PO / LOI Date",cls:"prt-c-date",cell:r=>field(r,"poDate",fmtDate(r.v.poDate),"prt-c-date")},
-    {group:"PO / LOI",label:"PO Reply Date",cls:"prt-c-date",cell:r=>field(r,"poReplyDate",fmtDate(r.v.poReplyDate),"prt-c-date")},
-    {group:"PO / LOI",label:"Order Qty",cell:r=>field(r,"orderQty",fmtQty(r.v.orderQty),"tdt-num")},
-    {group:"PO / LOI",label:"Value (₹, excl. GST)",cls:"prt-c-money",cell:r=>field(r,"orderValue",fmtMoney(r.v.orderValue),"prt-c-money tdt-num")},
+    {group:"PO / LOI",label:"Ordered Qty",cell:r=>field(r,"orderQty",fmtQty(r.v.orderQty),"tdt-num")},
+    {group:"PO / LOI",label:"Ordered Value (INR)",cls:"prt-c-money",cell:r=>field(r,"orderValue",fmtMoney(r.v.orderValue),"prt-c-money tdt-num")},
     {group:"Site indent",label:"Indent No.",cls:"prt-c-no",cell:r=>field(r,"indentNo",r.v.indentNo,"prt-c-no tdt-mono")},
     {group:"Site indent",label:"Indent Date",cls:"prt-c-date",cell:r=>field(r,"indentDate",fmtDate(r.v.indentDate),"prt-c-date")},
     {group:"Site indent",label:"Indent Qty",cell:r=>field(r,"indentQty",fmtQty(r.v.indentQty),"tdt-num")},
+    {group:"Site indent",label:"Material Required Date",cls:"prt-c-date",cell:r=>field(r,"materialRequiredDate",fmtDate(r.v.materialRequiredDate),`prt-c-date${deliveryOverdue(r.v,asOf)?" prt-late":""}`)},
     {group:"Manufacturing",label:"Clearance Date",cls:"prt-c-date",cell:r=>field(r,"mfgClearanceDate",fmtDate(r.v.mfgClearanceDate),"prt-c-date")},
     {group:"Manufacturing",label:"Expected Delivery",cls:"prt-c-date",cell:r=><td key="exp" className="prt-c-date prt-calc" title="Mfg. clearance date + lead time">{fmtDate(expectedDelivery(r.v))||none}</td>},
-    {group:"Delivery",label:"Lots (site requirement → delivered)",cls:"prt-c-lots",cell:r=>{
-      const body=<Lots lots={r.v.lots} asOf={asOf}/>;
-      return <td key="lots" className={`prt-c-lots tdt-edit${dirtyCls(r,x=>x.lots)}${canEdit?" tdt-fill":""}`}>{canEdit?<button className="tdt-cellbtn" {...trigger("lots",r.item,`Edit delivery lots for ${r.v.documentNo}`)}><span>{r.v.lots.length?body:<span className="tdt-add">Add lot</span>}</span><Pencil size={12} className="tdt-cell-hint"/></button>:body}</td>;
+    {group:"Delivery",label:"Lots",cls:"prt-c-lots",cell:r=>{
+      const cls=`prt-c-lots tdt-edit${dirtyCls(r,x=>x.lots)}`,body=<Lots lots={r.v.lots}/>;
+      if(!canEdit)return <td key="lots" className={cls}><Clamp title="Lots">{body}</Clamp></td>;
+      const edit=trigger("lots",r.item,`Edit delivery lots for ${r.v.documentNo}`);
+      return r.v.lots.length?<ClampCell key="lots" className={cls} title="Lots" fade={false} trigger={edit} icon={<Pencil size={12}/>}>{body}</ClampCell>
+        :<td key="lots" className={`${cls} tdt-fill`}><button className="tdt-cellbtn" {...edit}><span className="tdt-add">Add lot</span><Pencil size={12} className="tdt-cell-hint"/></button></td>;
     }},
-    {group:"Delivery",label:"Total Delivered Qty",cell:r=><td key="del" className="tdt-num prt-calc">{fmtQty(totalDelivered(r.v))}</td>},
-    {group:"Delivery",label:"Balance Qty",cell:r=>{const b=balanceQty(r.v);return <td key="bal" className="tdt-num prt-calc">{b===null?none:fmtQty(b)}</td>;}},
-    {group:"Delivery",label:"Delivery %",cls:"prt-c-pct",cell:r=>{const p=deliveryPct(r.v);return <td key="pct" className="prt-c-pct prt-calc">{p===null?none:<span className="prt-pct"><i style={{width:`${p*100}%`}} className={p>=1?"full":""}/><b>{Math.round(p*100)}%</b></span>}</td>;}},
-    {group:"Status",label:"Current Stage",cls:"prt-c-stage",cell:r=>{const s=stageOf(r.v);return <td key="stage" className="prt-c-stage"><span className={`prt-stage ${stageTone(s)}`}>{s}</span></td>;}},
-    {group:"Status",label:"Remarks",cls:"tdt-c-comment",cell:r=>field(r,"remarks",lines(r.v.remarks),"tdt-c-comment")},
+    {group:"Delivery",label:"Total Qty",cell:r=>calcQty("total",orderBasis(r.v),"Ordered Qty (BOQ Qty until ordered)")},
+    {group:"Delivery",label:"Delivered Qty",cell:r=>calcQty("del",totalDelivered(r.v),"Sum of all lots")},
+    {group:"Delivery",label:"Indent Qty",cell:r=>calcQty("ind",r.v.indentQty,"From Site indent")},
+    {group:"Delivery",label:"Indent Balance Qty",cell:r=>calcQty("indbal",indentBalance(r.v),"Indent Qty − Delivered Qty")},
+    {group:"Delivery",label:"Total Balance Qty",cell:r=>calcQty("bal",balanceQty(r.v),"Total Qty − Delivered Qty")},
+    {group:"Delivery",label:"Delivered %",cls:"prt-c-pct",cell:r=>{const p=deliveryPct(r.v);return <td key="pct" className="prt-c-pct prt-calc">{p===null?none:<span className={`prt-pct ${p>=1?"full":p>=.5?"mid":p>0?"low":""}`}><span><i style={{width:`${p*100}%`}}/></span><b>{Math.round(p*100)}%</b></span>}</td>;}},
+    {group:"Remarks",label:"Remarks",cls:"tdt-c-comment",cell:r=>field(r,"remarks",r.v.remarks,"tdt-c-comment")},
   ];
   // A folded group shows one light summary column; clicking it (or its header) opens the full columns.
   const small=(parts:ReactNode[])=>{const list=parts.filter(Boolean);return list.length?<span className="prt-sum-lines">{list.map((p,i)=><span key={i}>{p}</span>)}</span>:none;};
@@ -279,7 +284,8 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
     case "Comparison":return small([v.comparisonDate&&`Comp. ${fmtDate(v.comparisonDate)}`,v.comparisonStatus,v.comparisonTargetDate&&<span className={!v.comparisonDate&&v.comparisonTargetDate<asOf?"prt-late":""}>Target {fmtDate(v.comparisonTargetDate)}</span>]);
     case "PO / LOI":return small([(v.orderType||v.poNo)&&[v.orderType,v.poNo].filter(Boolean).join(" "),v.poDate&&fmtDate(v.poDate),
       (v.orderQty!==null||v.orderValue!==null)&&[v.orderQty!==null&&`Qty ${fmtQty(v.orderQty)}`,v.orderValue!==null&&fmtMoney(v.orderValue)].filter(Boolean).join(" · ")]);
-    case "Site indent":return small([v.indentNo,v.indentDate&&fmtDate(v.indentDate),v.indentQty!==null&&`Qty ${fmtQty(v.indentQty)}`]);
+    case "Site indent":return small([v.indentNo,(v.indentDate||v.indentQty!==null)&&[fmtDate(v.indentDate),v.indentQty!==null&&`Qty ${fmtQty(v.indentQty)}`].filter(Boolean).join(" · "),
+      v.materialRequiredDate&&<span className={deliveryOverdue(v,asOf)?"prt-late":""}>Required {fmtDate(v.materialRequiredDate)}</span>]);
     case "Manufacturing":return small([v.mfgClearanceDate&&`Clearance ${fmtDate(v.mfgClearanceDate)}`,expectedDelivery(v)&&`Expected ${fmtDate(expectedDelivery(v))}`]);
     case "Delivery":{const p=deliveryPct(v),b=orderBasis(v);return small([v.lots.length>0&&`${v.lots.length} ${v.lots.length===1?"lot":"lots"}`,
       (b!==null||v.lots.length>0)&&`Delivered ${fmtQty(totalDelivered(v))}${b!==null?` of ${fmtQty(b)}`:""}`,p!==null&&`${Math.round(p*100)}%`]);}
@@ -337,7 +343,7 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
       <section className={`surface complete-tracker tdt-register${fullScreen.full?" tdt-full":""}`}>
         <SheetHeading title="All items" rowLabel="items" shown={shown.length} total={items.length}
           filtered={filtered} search={filters.search} onSearch={search=>setFilters(f=>({...f,search}))}
-          placeholder="Search documents, vendors, PO or delivery" actions={actions}/>
+          placeholder="Search documents, makes, PO or invoice" actions={actions}/>
         <SheetColumnLinks groups={groups} onJump={jumpTo}/>
         <div className="tdt-sheet-wrap" ref={sheet}>
           <table className="tdt-sheet prt-sheet">
@@ -368,7 +374,7 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
           {!shown.length&&<div className="tdt-none">{items.length ? "No items match these filters." : "No procurement items yet"}</div>}
         </div>
         <TrackerExcel name={data.project?.code + " - Procurement tracker"}
-          columns={EXPORT_FIELDS} rows={items}/>
+          columns={EXPORT_FIELDS.filter(f=>!f.hidden)} rows={items}/>
       </section>
     </div>
 
@@ -395,11 +401,10 @@ export default function ProcurementTracker({projectId,onBack,overviewScope}:{pro
   </div></MoreContext.Provider>;
 }
 
-function Lots({lots,asOf}:{lots:ProcLot[];asOf:string}){
+function Lots({lots}:{lots:ProcLot[]}){
   if(!lots.length)return <span className="tdt-zero">—</span>;
-  return <ul className="tdt-revlist prt-lots">{lots.map(l=><li key={l.lot} className={lotOverdue(l,asOf)?"late":""}><b>L{l.lot}</b><span>
-    {(l.requiredQty!==null||l.requiredBy)&&<span className="prt-need">Need {fmtQty(l.requiredQty)||"—"}{l.requiredBy&&<> by {fmtDate(l.requiredBy)}</>}</span>}
-    {(l.deliveredQty!==null||l.deliveryDate||l.dcNo)&&<span className="prt-got">Got {fmtQty(l.deliveredQty)||"—"}{l.deliveryDate&&<> on {fmtDate(l.deliveryDate)}</>}{l.dcNo&&<> · {l.dcNo}</>}</span>}
+  return <ul className="tdt-revlist prt-lots">{lots.map(l=><li key={l.lot}><b>L{l.lot}</b><span>
+    {l.deliveredQty!==null||l.deliveryDate||l.dcNo?<><strong>{fmtQty(l.deliveredQty)||"—"}</strong>{l.deliveryDate&&<small>{fmtDate(l.deliveryDate)}</small>}{l.dcNo&&<small>{l.dcNo}</small>}</>:<span className="tdt-zero">Not delivered</span>}
   </span></li>)}</ul>;
 }
 
@@ -427,7 +432,7 @@ function PackageSummary({rows,asOf,counts}:{rows:Row[];asOf:string;counts:Return
 }
 
 function CellPopover({pop,value,tds,mutate,onClose}:{pop:Pop;value:ProcItemInput;tds?:TdsLink;mutate:Mutate;onClose:()=>void}){
-  if(pop.kind==="lots")return <Popover anchor={pop.anchor} width={640} title={`Delivery lots · ${value.documentNo}`} onClose={onClose}>
+  if(pop.kind==="lots")return <Popover anchor={pop.anchor} width={500} title={`Delivery lots · ${value.documentNo}`} onClose={onClose}>
     <LotsEditor value={value} onChange={change=>mutate(change)}/>
     <div className="tdt-pop-foot"><span className="tdt-spacer"/><button className="tdt-secondary small" onClick={onClose}>Done</button></div>
   </Popover>;
@@ -448,18 +453,16 @@ function LotsEditor({value,onChange,disabled=false}:{value:ProcItemInput;onChang
   const basis=orderBasis(value),next=Math.max(0,...value.lots.map(l=>l.lot))+1;
   return <div className="prt-lots-editor">
     {value.lots.length>0&&<table>
-      <thead><tr><th/><th>Req. qty (site)</th><th>Req. by</th><th>Delivered qty</th><th>Delivery date</th><th>DC / invoice no.</th></tr></thead>
+      <thead><tr><th/><th>Delivered qty</th><th>Delivered date</th><th>Invoice no.</th></tr></thead>
       <tbody>{value.lots.map(l=><tr key={l.lot}>
         <th>{lotLabel(l.lot)}</th>
-        <td><input type="number" min={0} step="any" value={l.requiredQty??""} disabled={disabled} aria-label={`${lotLabel(l.lot)} required qty`} onChange={e=>onChange(v=>setLot(v,l.lot,{requiredQty:numberOrNull(e.target.value)}))}/></td>
-        <td><input type="date" value={l.requiredBy??""} disabled={disabled} aria-label={`${lotLabel(l.lot)} required by`} onChange={e=>onChange(v=>setLot(v,l.lot,{requiredBy:e.target.value||null}))}/></td>
         <td><input type="number" min={0} step="any" value={l.deliveredQty??""} disabled={disabled} aria-label={`${lotLabel(l.lot)} delivered qty`} onChange={e=>onChange(v=>setLot(v,l.lot,{deliveredQty:numberOrNull(e.target.value)}))}/></td>
-        <td><input type="date" value={l.deliveryDate??""} max={today()} disabled={disabled} aria-label={`${lotLabel(l.lot)} delivery date`} onChange={e=>onChange(v=>setLot(v,l.lot,{deliveryDate:e.target.value||null}))}/></td>
-        <td><input type="text" value={l.dcNo} maxLength={100} disabled={disabled} aria-label={`${lotLabel(l.lot)} DC or invoice number`} onChange={e=>onChange(v=>setLot(v,l.lot,{dcNo:e.target.value}))}/></td>
+        <td><input type="date" value={l.deliveryDate??""} max={today()} disabled={disabled} aria-label={`${lotLabel(l.lot)} delivered date`} onChange={e=>onChange(v=>setLot(v,l.lot,{deliveryDate:e.target.value||null}))}/></td>
+        <td><input type="text" value={l.dcNo} maxLength={100} disabled={disabled} aria-label={`${lotLabel(l.lot)} invoice number`} onChange={e=>onChange(v=>setLot(v,l.lot,{dcNo:e.target.value}))}/></td>
       </tr>)}</tbody>
     </table>}
     <div className="prt-lots-foot">
-      <span className="tdt-muted">{basis!==null?<>Delivered {fmtQty(totalDelivered(value))} of {fmtQty(basis)} {value.unit} · balance {fmtQty(balanceQty(value))}</>:"Enter Order Qty (or a numeric BOQ Qty) to track the balance."}</span>
+      <span className="tdt-muted">{basis!==null?<>Delivered {fmtQty(totalDelivered(value))} of {fmtQty(basis)} {value.unit} · balance {fmtQty(balanceQty(value))}</>:"Enter Ordered Qty (or a numeric BOQ Qty) to track the balance."}</span>
       <span className="tdt-spacer"/>
       {!disabled&&value.lots.length>0&&<button type="button" className="tdt-link prt-remove" onClick={()=>onChange(removeLastLot)}><Trash2 size={13}/>Remove {lotLabel(value.lots.at(-1)!.lot)}</button>}
       {!disabled&&next<=MAX_LOTS&&<button type="button" className="tdt-link" onClick={()=>onChange(addLot)}><Plus size={13}/>Add {lotLabel(next)}</button>}

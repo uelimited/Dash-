@@ -102,10 +102,10 @@ export default function RegisterDashboard({project:p,workspaceVersion,section,fi
       <TrackerColumnFilters columns={filterColumns} trades={trades} conditions={f.conditions} onChange={conditions=>change({conditions})}/>
       {activeFilters.length>0&&<div className="tracker-active-filters">{activeFilters.map(([key,value,empty])=><button key={key} onClick={()=>change({[key]:empty})} aria-label={`Remove ${key} filter: ${value}`}>{key==="search"?`Search: ${value}`:value}<X size={11}/></button>)}</div>}
       <TrackerTable rows={rows} section={section} columns={columns} materialLabel={materialLabel} workbookView={workbookView} projectCode={p.code} onDetail={onDetail} onEdit={onEdit} onReset={clear}/>
-      {canEdit&&<div className="tds-import-toolbar">
-        {(tableCount>0||deleting)&&<button type="button" className="btn danger" disabled={deleting} onClick={()=>void deleteTable()}>
+      {canEdit&&(tableCount>0||deleting)&&<div className="register-table-actions">
+        <button type="button" className="btn danger" disabled={deleting} onClick={()=>void deleteTable()}>
           <Trash2 size={14} aria-hidden="true"/>{deleting?"Deleting…":"Delete table"}
-        </button>}
+        </button>
         {deleteError&&<p className="form-error" role="alert">{deleteError}</p>}
       </div>}
     </section>

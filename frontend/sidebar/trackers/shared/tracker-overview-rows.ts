@@ -17,8 +17,6 @@ function stageLabel(item:ProcItem|undefined){
     default:return item.orderType==="LOI"?"LOI sent":"PO sent"; // PO / LOI issued, indent, manufacturing, part delivered
   }
 }
-/** Earliest required-by date of a lot that is not delivered yet. */
-const nextRequired=(p:ProcItem)=>p.lots.filter(l=>l.requiredBy&&!l.deliveryDate).map(l=>l.requiredBy as string).sort()[0]??"";
 
 export function trackerRows(tds:TdsItem[],procurement:ProcItem[]):Row[]{
   const byDoc=new Map(procurement.map(p=>[p.documentNo.trim().toLowerCase(),p]));
@@ -29,7 +27,7 @@ export function trackerRows(tds:TdsItem[],procurement:ProcItem[]):Row[]{
       // Dates and values the management charts read (same field names as the older registers).
       due:rev?.submissionDate?"":rev?.targetDate??"",submitted:rev?.submissionDate??"",reply:rev?.replyDate??"",
       makeFinal:!!proc?.finalMake?.trim(),poTarget:proc?.poTargetDate??"",orderDate:proc?.poDate??"",
-      commitment:proc?.orderValue??null,required:proc?nextRequired(proc):""};
+      commitment:proc?.orderValue??null,required:proc?.materialRequiredDate??""};
   });
 }
 

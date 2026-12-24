@@ -16,14 +16,14 @@ export const MAX_LOTS = 20;
 
 export type Stage = typeof STAGES[number];
 
-/** One delivery lot: what site needs by when, and what actually arrived. */
+/** One delivery lot: what actually arrived. */
 export type ProcLot = {
   lot: number;                   // 1 = Lot 1 …
-  requiredQty: number | null;
-  requiredBy: string | null;     // YYYY-MM-DD
+  requiredQty: number | null;    // older records only; not shown (site need is the item's Material Required Date)
+  requiredBy: string | null;     // older records only; not shown
   deliveredQty: number | null;
-  deliveryDate: string | null;
-  dcNo: string;                  // DC / invoice no.
+  deliveryDate: string | null;   // YYYY-MM-DD
+  dcNo: string;                  // invoice no.
 };
 
 export type ProcItem = {
@@ -40,7 +40,7 @@ export type ProcItem = {
   unit: string;
   tenderMakes: string;
   finalMake: string;
-  vendor: string;
+  vendor: string;                // kept for the register screens; not shown in this tracker
   leadTimeDays: number | null;
   rfqDate: string | null;
   quotesReceived: number | null; // kept from the Excel import; not shown
@@ -53,12 +53,13 @@ export type ProcItem = {
   orderType: string | null;
   poNo: string;
   poDate: string | null;
-  poReplyDate: string | null;
+  poReplyDate: string | null;    // older records only; not shown
   orderQty: number | null;
-  orderValue: number | null;     // ₹, excl. GST
+  orderValue: number | null;     // ₹
   indentNo: string;
   indentDate: string | null;
   indentQty: number | null;
+  materialRequiredDate: string | null; // when site needs the material
   mfgClearanceDate: string | null;
   remarks: string;
   lots: ProcLot[];
@@ -91,24 +92,25 @@ export const PROC_FIELDS: ProcField[] = [
   { key: "leadTimeDays", label: "Total Lead Time (Days)", short: "Lead time (days)", kind: "int", section: "Material" },
   { key: "tenderMakes", label: "Tender Makes", kind: "longtext", max: 4000, section: "Material" },
   { key: "finalMake", label: "Final Make", kind: "text", max: 200, section: "Material" },
-  { key: "vendor", label: "Vendor / Supplier", kind: "text", max: 200, section: "Material" },
+  { key: "vendor", label: "Vendor / Supplier", kind: "text", max: 200, section: "Material", hidden: true },
   { key: "rfqDate", label: "RFQ Date", kind: "date", section: "RFQ" },
   { key: "rfqStatus", label: "RFQ Status", short: "Status", kind: "select", options: RFQ_STATUSES, section: "RFQ" },
   { key: "rfqTargetDate", label: "RFQ Target Date", short: "Target date", kind: "date", section: "RFQ" },
-  { key: "quotesReceived", label: "Quotes Received (Nos)", short: "Quotes", kind: "int", section: "RFQ" },
+  { key: "quotesReceived", label: "Quotes Received (Nos)", short: "Quotes", kind: "int", section: "RFQ", hidden: true },
   { key: "comparisonDate", label: "Comparison Date", kind: "date", section: "Comparison" },
   { key: "comparisonStatus", label: "Comparison Status", kind: "select", options: COMPARISON_STATUSES, section: "Comparison" },
   { key: "comparisonTargetDate", label: "Comparison Target Date", short: "Target date", kind: "date", section: "Comparison" },
-  { key: "poTargetDate", label: "PO / LOI Target Date", short: "Target date", kind: "date", section: "PO / LOI" },
   { key: "orderType", label: "PO / LOI", short: "Type", kind: "select", options: ORDER_TYPES, section: "PO / LOI" },
   { key: "poNo", label: "PO / LOI No.", short: "No.", kind: "text", max: 100, section: "PO / LOI" },
-  { key: "poDate", label: "PO / LOI Date", short: "Date", kind: "date", section: "PO / LOI" },
-  { key: "poReplyDate", label: "PO Reply Date", short: "Reply date", kind: "date", section: "PO / LOI" },
-  { key: "orderQty", label: "Order Qty", kind: "qty", section: "PO / LOI" },
-  { key: "orderValue", label: "Order Value (₹, excl. GST)", short: "Value (₹)", kind: "money", section: "PO / LOI" },
+  { key: "poDate", label: "PO / LOI Released Date", short: "Released date", kind: "date", section: "PO / LOI" },
+  { key: "poTargetDate", label: "PO / LOI Target Date", short: "Target date", kind: "date", section: "PO / LOI" },
+  { key: "orderQty", label: "Ordered Qty", kind: "qty", section: "PO / LOI" },
+  { key: "orderValue", label: "Ordered Value (INR)", short: "Value (INR)", kind: "money", section: "PO / LOI" },
+  { key: "poReplyDate", label: "PO Reply Date", short: "Reply date", kind: "date", section: "PO / LOI", hidden: true },
   { key: "indentNo", label: "Indent No.", short: "No.", kind: "text", max: 100, section: "Site indent" },
   { key: "indentDate", label: "Indent Date", short: "Date", kind: "date", section: "Site indent" },
   { key: "indentQty", label: "Indent Qty", short: "Qty", kind: "qty", section: "Site indent" },
+  { key: "materialRequiredDate", label: "Material Required Date", short: "Required date", kind: "date", section: "Site indent" },
   { key: "mfgClearanceDate", label: "Mfg. Clearance Date", short: "Clearance date", kind: "date", section: "Manufacturing" },
   { key: "remarks", label: "Remarks", kind: "longtext", max: 4000, section: "Remarks" },
 ];
@@ -122,9 +124,12 @@ const numeric = (t: string) => /^\s*\d+(\.\d+)?\s*$/.test(t) ? Number(t) : null;
 const round = (n: number) => Math.round(n * 1000) / 1000;
 type Calc = Pick<ProcItemInput, "orderQty" | "boqQty" | "lots" | "mfgClearanceDate" | "leadTimeDays" | "indentDate" | "poDate" | "comparisonDate" | "rfqDate"> & { dashStage?: string };
 
-/** Quantity deliveries are measured against: Order Qty, else a numeric BOQ Qty. */
+/** Total quantity deliveries are measured against: Ordered Qty, else a numeric BOQ Qty. */
 export const orderBasis = (v: Pick<Calc, "orderQty" | "boqQty">) => v.orderQty ?? numeric(v.boqQty);
 export const totalDelivered = (v: Pick<Calc, "lots">) => round(v.lots.reduce((s, l) => s + (l.deliveredQty ?? 0), 0));
+/** Indented by site but not delivered yet. */
+export const indentBalance = (v: Pick<Calc, "lots"> & Pick<ProcItemInput, "indentQty">) => v.indentQty === null ? null : round(v.indentQty - totalDelivered(v));
+/** Total quantity not delivered yet. */
 export function balanceQty(v: Calc) { const b = orderBasis(v); return b ? round(b - totalDelivered(v)) : null; }
 export function deliveryPct(v: Calc) { const b = orderBasis(v); return b ? Math.min(1, totalDelivered(v) / b) : null; }
 /** Mfg. clearance date + total lead time. */
@@ -151,9 +156,11 @@ export function stageOf(v: Calc): Stage {
 }
 /** PO / LOI target date passed without a PO / LOI date. */
 export const poOverdue = (v: Pick<ProcItemInput, "poTargetDate" | "poDate">, today: string) => !!v.poTargetDate && !v.poDate && v.poTargetDate < today;
-/** Lot required-by date passed without a delivery date. */
-export const lotOverdue = (l: ProcLot, today: string) => !!l.requiredBy && !l.deliveryDate && l.requiredBy < today;
-export const deliveryOverdue = (v: Pick<ProcItemInput, "lots">, today: string) => v.lots.some(l => lotOverdue(l, today));
+/** Material required date passed before the indented (or, without an indent qty, the total) quantity was delivered. */
+export function deliveryOverdue(v: ProcItemInput, today: string) {
+  if (!v.materialRequiredDate || v.materialRequiredDate >= today || stageOf(v) === "Fully Delivered") return false;
+  return !v.indentQty || totalDelivered(v) < v.indentQty;
+}
 
 // --- summary (the Excel "Summary" sheet) ----------------------------------------------------
 export const MILESTONES = [
@@ -231,7 +238,7 @@ export function validateItemInput(input: any): ProcItemInput {
     if (!Number.isInteger(lot) || lot < 1 || lot > MAX_LOTS || seen.has(lot)) throw new ProcValidationError("Each lot number must be unique.");
     seen.add(lot);
     const dcNo = String(l.dcNo ?? "").trim();
-    if (dcNo.length > 100) throw new ProcValidationError(`${label} DC / invoice no. is too long.`);
+    if (dcNo.length > 100) throw new ProcValidationError(`${label} invoice no. is too long.`);
     return {
       lot, requiredQty: optionalNumber(l.requiredQty, `${label} required qty`, "qty"), requiredBy: optionalDate(l.requiredBy, `${label} required-by date`),
       deliveredQty: optionalNumber(l.deliveredQty, `${label} delivered qty`, "qty"), deliveryDate: optionalDate(l.deliveryDate, `${label} delivery date`), dcNo,
@@ -243,5 +250,5 @@ export function validateItemInput(input: any): ProcItemInput {
 export const emptyItem = (): ProcItemInput => ({
   sNo: null, service: "FPS", documentNo: "", description: "", installationPriority: null, priority: null, boqQty: "", unit: "", tenderMakes: "", finalMake: "", vendor: "",
   leadTimeDays: null, rfqDate: null, rfqStatus: null, rfqTargetDate: null, quotesReceived: null, comparisonDate: null, comparisonStatus: null, comparisonTargetDate: null, poTargetDate: null, orderType: null, poNo: "",
-  poDate: null, poReplyDate: null, orderQty: null, orderValue: null, indentNo: "", indentDate: null, indentQty: null, mfgClearanceDate: null, remarks: "", lots: [],
+  poDate: null, poReplyDate: null, orderQty: null, orderValue: null, indentNo: "", indentDate: null, indentQty: null, materialRequiredDate: null, mfgClearanceDate: null, remarks: "", lots: [],
 });

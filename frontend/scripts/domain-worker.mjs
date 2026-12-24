@@ -15,7 +15,6 @@ const modules = {
   rowEdits: () => import('../lib/row-edits.ts'),
   workspace: () => import('../lib/domain/workspace.ts'),
   trackers: () => import('../sidebar/trackers/server/shivam-trackers.ts'),
-  workbook: () => import('../lib/domain/workbook.ts'),
 };
 
 async function run(request) {
@@ -24,7 +23,7 @@ async function run(request) {
     let result;
     if (request.action === 'warmup') {
       // Load every domain module now so the first real request does not pay for it.
-      await Promise.all([modules.workspace(), modules.trackers(), modules.workbook()]);
+      await Promise.all([modules.workspace(), modules.trackers()]);
       result = true;
     } else if (request.action === 'workspace') {
       const { updateWorkspace } = await modules.workspace();
@@ -32,9 +31,6 @@ async function run(request) {
     } else if (request.action === 'shivam-tracker') {
       const { shivamTracker } = await modules.trackers();
       result = shivamTracker(request.workspace, request.kind, request.projectId, request.method, request.input);
-    } else if (request.action === 'workbook') {
-      const { prepareWorkbook } = await modules.workbook();
-      result = await prepareWorkbook(request);
     } else {
       throw new Error('Unknown domain operation.');
     }

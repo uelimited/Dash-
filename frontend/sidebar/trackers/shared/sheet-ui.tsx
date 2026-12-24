@@ -1,6 +1,6 @@
 "use client";
 // Building blocks shared by the tracker sheets (TDS, Procurement …). Styles: ./sheet.css (tdt- prefix).
-import {createContext,useEffect,useLayoutEffect,useRef,useState,type ReactNode} from "react";
+import {createContext,useEffect,useLayoutEffect,useRef,useState,type MouseEvent,type ReactNode} from "react";
 import {workspaceEvent} from "@/lib/local-workspace";
 import {createPortal} from "react-dom";
 import {ChevronDown,CalendarDays,Check,ArrowLeft,Save,X,Undo2,Maximize2,Minimize2,Search} from "lucide-react";
@@ -27,12 +27,13 @@ export async function request(api:string,method:string,body:unknown){
 
 /** Kept for older callers; "View more" now opens in place (see Clamp). */
 export const MoreContext=createContext<(anchor:DOMRect,title:string,body:ReactNode)=>void>(()=>{});
+/** Text height that fits a sheet row (72px, see sheet.css) without "View more". */
+const ROW_TEXT=54;
 /**
- * Shows at most `lines` lines; "View more" slides the row open in place to show everything,
- * "View less" slides it back.
+ * Keeps a cell inside the fixed row height: content that fits is shown whole, longer content shows its first
+ * `lines` lines and "View more" opens the rest in place (only that row grows). fade=false: no fade-out.
  */
-/** Shows the first `lines` lines; "View more" opens the rest in place (the row grows). fade=false: no fade-out, for one-line lists. */
-export function Clamp({children,title,lines=3,fade=true}:{children:ReactNode;title:string;lines?:number;fade?:boolean}){
+export function Clamp({children,title,lines=2,fade=true}:{children:ReactNode;title:string;lines?:number;fade?:boolean}){
   const ref=useRef<HTMLDivElement>(null),[overflow,setOverflow]=useState(false),[open,setOpen]=useState(false),[full,setFull]=useState(0);
   useLayoutEffect(()=>{
     const content=ref.current;
@@ -41,7 +42,7 @@ export function Clamp({children,title,lines=3,fade=true}:{children:ReactNode;tit
       const height=content.scrollHeight;
       const lineHeight=parseFloat(getComputedStyle(content).lineHeight);
       setFull(height);
-      setOverflow(height>lines*lineHeight+2);
+      setOverflow(height>Math.max(ROW_TEXT,lines*lineHeight)+2);
     };
     measure();
     const observer=new ResizeObserver(measure);
@@ -50,9 +51,21 @@ export function Clamp({children,title,lines=3,fade=true}:{children:ReactNode;tit
   },[lines]);
   const expanded=open&&overflow;
   return <div className="tdt-clamp-wrap">
-    <div className={`tdt-clamp ${overflow&&!expanded&&fade?"cut":""}`} style={{maxHeight:expanded?`${full}px`:`${lines*1.5}em`}}><div ref={ref}>{children}</div></div>
+    <div className={`tdt-clamp ${overflow&&!expanded&&fade?"cut":""}`} style={{maxHeight:!overflow?undefined:expanded?`${full}px`:`${lines*1.5}em`}}><div ref={ref}>{children}</div></div>
     {overflow&&<button type="button" className="tdt-more" aria-expanded={expanded} aria-label={`${open?"Show less of":"Show all of"} ${title}`} onClick={e=>{e.stopPropagation();setOpen(o=>!o);}}>{open?"View less":"View more"}</button>}
   </div>;
+}
+
+/**
+ * Editable cell for text of any length. Clicking the cell edits it; "View more" only opens the text.
+ * The small icon is the same action for the keyboard (its click reaches the cell).
+ */
+export function ClampCell({className="",title,trigger,icon,fade,children}:{className?:string;title:string;fade?:boolean;icon:ReactNode;children:ReactNode;
+  trigger:{onClick:(e:MouseEvent<HTMLElement>)=>void;"aria-label":string;"aria-expanded":boolean}}){
+  return <td className={`${className} tdt-clampcell`} data-pop-trigger="" onClick={trigger.onClick}>
+    <Clamp title={title} fade={fade}>{children}</Clamp>
+    <button type="button" className="tdt-hintbtn" aria-label={trigger["aria-label"]} aria-expanded={trigger["aria-expanded"]}>{icon}</button>
+  </td>;
 }
 
 type UndoEntry={label:string;run:()=>Promise<void>|void;draft?:{id:string;saved:UndoEntry}};
